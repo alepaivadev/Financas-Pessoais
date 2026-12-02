@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Teste das categorias de receita</title>
+  <style>iframe { width: 1000px; height: 800px; border: 0; }</style>
+</head>
+<body>
+  <pre id="result">rodando</pre>
+  <iframe id="app"></iframe>
+  <script type="module">
+    // Atenção: apaga os dados do endereço em que roda. Use um perfil vazio do navegador.
+    import { appDriver, deleteDatabase, makeReporter, wait } from './helpers.js';
+    import { replaceAll } from '../js/db.js';
+    import { DEFAULT_CATEGORIES } from '../js/categories.js';
+
+    window.fakeNow = new Date(2026, 11, 10, 12, 0).getTime();
+    const clock = `<script>
+      const RealDate = Date;
+      window.Date = class extends RealDate {
+        constructor(...args) { if (args.length) super(...args); else super(parent.fakeNow); }
+        static now() { return parent.fakeNow; }
+      };
+    <\/script>`;
+
+    const frame = document.getElementById('app');
+    const { check, finish, failures } = makeReporter();
+    const { $, doc, text, ready } = appDriver(frame);
+    const money = (id) => (typeof id === 'string' ? text(id) : id.textContent).replace(/\s/g, ' ');
+    const submit = async () => { $('txForm').requestSubmit(); await wait(300); };
+    const newIncomeCat = async (name, iconKey) => {
+      $('newIncomeCategory').click();
+      $('catName').value = name;
+      if (iconKey) doc().querySelector(`#catIcons [data-icon="${iconKey}"]`).click();
+      $('catForm').requestSubmit();
+      await wait(300);
+    };
+
+    async function run() {
+      await deleteDatabase();
+      const html = await (await fetch('../index.html')).text();
+      frame.srcdoc = html.replace('<head>', `<head><base href="${new URL('..', location)}">${clock}`);
+      await wait(300);
+      await ready();
+      // Uma receita antiga, sem categoria.
+      await replaceAll({ transactions: [
+        { id: 'r0', type: 'income', amountCents: 20000, date: '2026-12-02', categoryId: null, description: 'Antiga', createdAt: 1 },
+      ], categories: DEFAULT_CATEGORIES, budgets: [] });
+      doc().dispatchEvent(new frame.contentWindow.Event('visibilitychange'));
+      await wait(300);
+
+      $('tabCategorias').click();
+      await wait(100);
+      check(!$('compareBtn'), 'Categorias sem o botão Comparar');
+      check(!!$('catViewExpense') && !!$('catViewIncome') && $('catViewExpense').getAttribute('aria-selected') === 'true', 'botões Despesas (escolhido) e Receitas');
+      const r1 = $('catViewExpense').getBoundingClientRect(); const r2 = $('catViewIncome').getBoundingClientRect();
+      check(Math.abs(r1.top - r2.top) < 2 && r2.left > r1.left, 'botões lado a lado, logo abaixo do mês');
+      check($('monthLabel').getBoundingClientRect().bottom <= r1.top, 'botões abaixo do mês');
+      check(!!doc().querySelector('.donut') && !!doc().querySelector('[data-category="despesas-fixas"]'), 'Despesas continua com o gráfico e os cards');
+
+      $('tabBalanco').click();
+      await wait(100);
+      check(!!$('compareBtn'), 'Comparar continua no Balanço');
+
+      // Receitas: sem categorias ainda.
+      $('tabCategorias').click();
+      await wait(100);
+      $('catViewIncome').click();
+      await wait(100);
+      check(!doc().querySelector('[data-category]'), 'Receitas não mostra as categorias de despesa');
+      check(!!doc().querySelector('.donut') && text('chartLegend').includes('Sem categoria'), 'gráfico de receitas com a receita antiga em Sem categoria');
+
+      // Gerenciar na visão Receitas: só categorias de receita.
+      $('manageBtn').click();
+      await wait(100);
+      check(text('manageTitle') === 'Categorias de receita' && !!$('newIncomeCategory') && !$('newSubcategory'), 'Gerenciar mostra as categorias de receita');
+      $('newIncomeCategory').click();
+      check($('catTitle').textContent === 'Nova categoria de receita' && $('catKindField').hidden && $('catParentField').hidden && $('catColorField').hidden, 'cadastro sem tipo, sem principal e sem cor');
+      const icons = [...doc().querySelectorAll('#catIcons [data-icon]')];
+      check(icons.length >= 16 && !!doc().querySelector('#catIcons [data-icon="familia-receita"]') && !!doc().querySelector('#catIcons [data-icon="moeda"]') && !!doc().querySelector('#catIcons [data-icon="salario"]') && !doc().querySelector('#catIcons [data-icon="mercado"]'), 'grade com os ícones de receita');
+      check(icons.every((b) => b.querySelector('circle')?.getAttribute('fill') === '#16A34A'), 'todos os ícones com fundo verde');
+      $('catDialog').close();
+      await newIncomeCat('Salário', 'salario');
+      await newIncomeCat('Freelance', 'freelance');
+      check([...doc().querySelectorAll('#manageBody .manage-name')].map((e) => e.textContent).join() === 'Salário,Freelance', 'categorias de receita criadas');
+      check(!doc().querySelector('#manageBody .add-sub'), 'sem subcategorias nas receitas');
+      $('newIncomeCategory').click();
+      $('catName').value = 'salário';
+      $('catForm').requestSubmit();
+      await wait(100);
+      check(text('catError').includes('Já existe'), 'nome repetido é recusado');
+      $('catDialog').close();
+      $('manageClose').click();
+      await wait(100);
+
+      // Receitas não aparecem nas despesas.
+      $('catViewExpense').click();
+      await wait(100);
+      $('manageBtn').click();
+      await wait(100);
+      check(text('manageTitle') === 'Gerenciar categorias' && !text('manageBody').includes('Freelance'), 'categorias de despesa sem as de receita');
+      $('manageClose').click();
+      $('tabBalanco').click();
+      await wait(100);
+      $('fab').click();
+      $('addExpense').click();
+      $('txCatBtn').click();
+      check(!text('txCatList').includes('Salário'), 'despesa não oferece categoria de receita');
+      $('txDialog').close();
+
+      // Receita com categoria.
+      $('fab').click();
+      $('addIncome').click();
+      check(!$('txCatField').hidden && text('txCatLabel') === 'Categoria (opcional)', 'receita pede categoria (opcional)');
+      $('txCatBtn').click();
+      check(text('txCatList').includes('Salário') && text('txCatList').includes('Sem categoria') && !text('txCatList').includes('Uber'), 'lista só com categorias de receita');
+      const salarioId = doc().querySelector('#txCatList [data-value]:not([data-value=""])').dataset.value;
+      doc().querySelector(`#txCatList [data-value="${salarioId}"]`).click();
+      $('txAmount').value = '3.000,00';
+      $('txDesc').value = 'Empresa X';
+      await submit();
+      check(!$('txDialog').open, 'receita com categoria salva');
+      const row = [...doc().querySelectorAll('#history .tx-row')].find((r) => r.textContent.includes('3.000,00'));
+      check(!!row && row.textContent.includes('Salário') && row.querySelector('svg circle')?.getAttribute('fill') === '#16A34A', 'histórico mostra a categoria com o ícone verde');
+      $('fab').click();
+      $('addIncome').click();
+      $('txAmount').value = '50,00';
+      await submit();
+      check(!$('txDialog').open, 'receita sem categoria continua possível');
+
+      // Receita futura com categoria.
+      $('tabPrevisoes').click();
+      await wait(100);
+      $('newPlannedIncome').click();
+      check(!$('txCatField').hidden, 'receita futura pede categoria (opcional)');
+      const freeId = [...doc().querySelectorAll('#txCat option')].find((o) => o.textContent === 'Freelance').value;
+      $('txCat').value = freeId;
+      $('txAmount').value = '800,00';
+      $('txDesc').value = 'Site';
+      await submit();
+      check(text('plannedListIncome').includes('Freelance') && text('plannedListIncome').includes('Site'), 'receita futura mostra a categoria e os detalhes');
+
+      // Aba Categorias › Receitas.
+      $('tabCategorias').click();
+      await wait(100);
+      check($('catViewExpense').getAttribute('aria-selected') === 'true', 'a aba lembra o último botão escolhido (Despesas)');
+      $('catViewIncome').click();
+      await wait(100);
+      const card = doc().querySelector(`[data-income-category="${salarioId}"]`);
+      check(!!card && money(card).includes('3.000,00') && card.querySelector('circle')?.getAttribute('fill') === '#16A34A', 'card da categoria de receita com total e ícone verde');
+      const free = doc().querySelector(`[data-income-category="${freeId}"]`);
+      check(!!free && money(free).includes('800,00') && free.textContent.includes('previsto'), 'card mostra a receita futura como previsto');
+      check(money(doc().querySelector('.donut-center') ?? { textContent: '' }).includes('3.250,00'), 'centro do gráfico com o total de receitas do mês');
+      check(text('chartLegend').includes('Salário') && text('chartLegend').includes('Sem categoria'), 'legenda com as categorias de receita');
+      card.querySelector('.cat-arrow').click();
+      await wait(50);
+      check(card.classList.contains('open') && card.textContent.includes('Empresa X'), 'abrir o card lista as receitas do mês');
+
+      // Recebi leva a categoria junto.
+      $('tabPrevisoes').click();
+      await wait(100);
+      doc().querySelector('#plannedListIncome .icon-btn.pay').click();
+      await wait(300);
+      $('tabBalanco').click();
+      await wait(100);
+      const got = [...doc().querySelectorAll('#history .tx-row')].find((r) => r.textContent.includes('800,00'));
+      check(!!got && got.textContent.includes('Freelance'), 'Recebi lança a receita com a categoria');
+
+      // Excluir categoria com receitas: arquiva e o histórico continua.
+      $('tabCategorias').click();
+      await wait(100);
+      $('manageBtn').click();
+      await wait(100);
+      doc().querySelector('[aria-label="Excluir Salário"]').click();
+      await wait(80);
+      check($('confirmDialog').open, 'excluir categoria usada pede confirmação');
+      $('confirmOk').click();
+      await wait(300);
+      check(!text('manageBody').includes('Salário'), 'categoria sai do Gerenciar');
+      $('manageClose').click();
+      await wait(100);
+      check(!!doc().querySelector(`[data-income-category="${salarioId}"]`), 'card arquivado continua no mês em que teve receita');
+    }
+    run().catch((e) => failures.push(`erro: ${e.stack || e}`)).finally(finish);
+  </script>
+</body>
+</html>

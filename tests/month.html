@@ -52,12 +52,11 @@
 
       await setClock(new Date(2026, 10, 1, 0, 5));
       check(text('monthLabel') === 'Novembro de 2026' && text('compareBtn') === 'Comparar', 'dia 1º abre novembro sozinho');
-      check(money('balance').includes('800,00') && text('history').includes('Nenhuma movimentação'), 'novembro herda o saldo de outubro, sem movimentações');
-      check(money('tile-income').includes('0,00'), 'o saldo herdado não vira receita');
-      check(!$('nextMonth').disabled, 'dá para avançar para dezembro (mês futuro)');
+      check(money('balance').includes('0,00') && !money('balance').includes('800') && text('history').includes('Nenhuma movimentação'), 'outubro não passa para novembro (saldo contínuo começa em novembro)');
+            check(!$('nextMonth').disabled, 'dá para avançar para dezembro (mês futuro)');
 
       await addTx('expense', '50', 'uber');
-      check(money('balance').includes('750,00') && text('monthLabel') === 'Novembro de 2026', 'novembro recebe a despesa sobre o saldo herdado');
+      check(money('balance').includes('50,00') && text('monthLabel') === 'Novembro de 2026', 'novembro recebe a despesa');
 
       $('prevMonth').click();
       await wait(100);
@@ -98,10 +97,7 @@
       check(text('monthLabel') === 'Dezembro de 2026' && text('compareBtn') === 'Comparar', 'dezembro é o mês atual');
       $('tabOrcamento').click();
       await wait(100);
-      check(!$('budget-uber'), 'orçamento de um mês não vale para outro');
-      $('copyBudgets').click();
-      await wait(250);
-      check($('budget-uber').value === '300,00', 'copiar do mês anterior');
+      check($('budget-uber')?.value === '300,00' && !$('copyBudgets'), 'dezembro começa com o orçamento de novembro');
       fill('budget-uber', '200,00');
       await wait(250);
       $('prevMonth').click();
@@ -112,9 +108,22 @@
       check($('budget-uber').value === '200,00', 'dezembro mantém o valor editado');
       $('tabBalanco').click();
       await wait(100);
+      check(money('balance').includes('40,00') && $('balance').classList.contains('negative'), 'dezembro herda o saldo de novembro (−50 + 10)');
+      check(money('tile-income').includes('0,00'), 'o saldo herdado não vira receita');
 
       await setClock(new Date(2027, 0, 1, 0, 1));
       check(text('monthLabel') === 'Janeiro de 2027', 'a regra se repete na virada do ano');
+      $('tabOrcamento').click();
+      await wait(300);
+      check($('budget-uber')?.value === '200,00', 'janeiro começa com o orçamento editado de dezembro');
+      fill('budget-uber', '');
+      await wait(250);
+      doc().dispatchEvent(new frame.contentWindow.Event('visibilitychange'));
+      await wait(300);
+      check(!$('budget-uber'), 'orçamento apagado no mês não volta sozinho');
+      await setClock(new Date(2027, 1, 1, 0, 1));
+      await wait(200);
+      check(text('monthLabel') === 'Fevereiro de 2027' && !$('budget-uber'), 'exclusão passa para o mês seguinte');
     }
 
     run().catch((e) => failures.push(`erro: ${e.stack || e}`)).finally(finish);

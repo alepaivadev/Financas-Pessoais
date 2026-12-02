@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Teste da aba Previsões</title>
+  <style>iframe { width: 1000px; height: 800px; border: 0; }</style>
+</head>
+<body>
+  <pre id="result">rodando</pre>
+  <iframe id="app"></iframe>
+  <script type="module">
+    // Atenção: apaga os dados do endereço em que roda. Use um perfil vazio do navegador.
+    import { appDriver, deleteDatabase, makeReporter, wait } from './helpers.js';
+    import { replaceAll } from '../js/db.js';
+    import { DEFAULT_CATEGORIES } from '../js/categories.js';
+
+    // Relógio fixo em 10/12/2026 para o teste não depender do dia em que roda.
+    window.fakeNow = new Date(2026, 11, 10, 12, 0).getTime();
+    const clock = `<script>
+      const RealDate = Date;
+      window.Date = class extends RealDate {
+        constructor(...args) { if (args.length) super(...args); else super(parent.fakeNow); }
+        static now() { return parent.fakeNow; }
+      };
+    <\/script>`;
+
+    const frame = document.getElementById('app');
+    const { check, finish, failures } = makeReporter();
+    const { $, doc, text, ready, fill } = appDriver(frame);
+    const money = (id) => (typeof id === 'string' ? text(id) : id.textContent).replace(/\s/g, ' ');
+    const submit = async () => { $('txForm').requestSubmit(); await wait(300); };
+    // Arrastar o dedo na aba Previsões (dx < 0: para a esquerda).
+    const swipe = async (dx, dy = 0) => {
+      const W = frame.contentWindow;
+      const target = doc().querySelector('#plannedListIncome .planned-total') ?? $('view');
+      const ev = (type, x, y) => target.dispatchEvent(new W.PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y }));
+      ev('pointerdown', 200, 300);
+      ev('pointerup', 200 + dx, 300 + dy);
+      await wait(120);
+    };
+
+    async function run() {
+      await deleteDatabase();
+      const html = await (await fetch('../index.html')).text();
+      frame.srcdoc = html.replace('<head>', `<head><base href="${new URL('..', location)}">${clock}`);
+      await wait(300);
+      await ready();
+      await replaceAll({ transactions: [], categories: DEFAULT_CATEGORIES, budgets: [] });
+      doc().dispatchEvent(new frame.contentWindow.Event('visibilitychange'));
+      await wait(300);
+
+      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabCategorias,tabOrcamento,tabPrevisoes', 'quatro abas: Balanço, Categorias, Orçamento, Previsões');
+
+      $('tabOrcamento').click();
+      await wait(100);
+      check(!$('newPlanned') && !$('newPlannedIncome'), 'Orçamento ficou só com os limites');
+
+      $('tabPrevisoes').click();
+      await wait(100);
+      check(document.title !== '' && doc().title.startsWith('Previsões'), 'aba Previsões aberta');
+      check(!doc().querySelector('.budget-switch') && !$('budgetViewFuture') && !$('budgetViewIncome'), 'sem botões horizontais de despesas e receitas');
+      const order = ['plannedListIncome', 'plannedList', 'forecastBalance'].map((id) => $(id));
+      check(order.every(Boolean) && order.every((el, i) => !i || (order[i - 1].compareDocumentPosition(el) & 4)), 'bloco de receitas, embaixo o de despesas e no fim o balanço previsto');
+      check(text('plannedListIncome').includes('Receitas previstas') && money('plannedTotalIncome').includes('0,00'), 'bloco de receitas com título e total (mesmo vazio)');
+      check(text('plannedList').includes('Despesas previstas') && money('plannedTotal').includes('0,00'), 'bloco de despesas com título e total (mesmo vazio)');
+      check($('plannedListIncome').contains($('newPlannedIncome')) && $('plannedList').contains($('newPlanned')), 'botão de cadastrar dentro de cada bloco');
+
+      // Despesa futura de R$ 100 (Uber).
+      $('newPlanned').click();
+      $('txAmount').value = '100,00';
+      $('txCat').value = 'uber';
+      await submit();
+      check(money('plannedTotal').includes('100,00'), 'despesa futura cadastrada na aba Previsões');
+
+      // Receitas futuras.
+      $('newPlannedIncome').click();
+      check($('txTitle').textContent === 'Nova receita futura', 'formulário de receita futura');
+      check(!$('txCatField').hidden && text('txCatLabel') === 'Categoria (opcional)', 'receita futura tem categoria opcional');
+      check(!$('txUntilField').hidden, 'receita futura tem Repetir');
+      $('txAmount').value = '1.500,00';
+      $('txDesc').value = 'Salário';
+      $('txRepeatMonthly').click();
+      $('txUntil').value = '2027-02';
+      await submit();
+      check(!$('txDialog').open, 'receita futura salva');
+      check(money('plannedTotalIncome').includes('1.500,00'), 'total previsto de receitas do mês');
+      check(text('plannedListIncome').includes('Salário') && text('plannedListIncome').includes('1/3'), 'linha com o nome e a parcela');
+      check(!$('plannedIncomeNext') && !$('plannedNext') && !doc().querySelector('.planned-month'), 'sem a lista de próximos meses');
+
+      // Balanço: saldo 0, previsto = 0 + 1.500 − 100 = 1.400.
+      $('tabBalanco').click();
+      await wait(100);
+      check(money('balance').includes('0,00'), 'receita futura não entra no saldo');
+      check(money('balanceProjected').includes('1.400,00'), 'previsto soma as receitas futuras e desconta as despesas futuras');
+      check($('balanceProjected').classList.contains('positive') && getComputedStyle($('balanceProjected')).opacity === '0.42', 'previsto positivo fica verde, com a mesma transparência');
+      check(money('tile-income').includes('0,00'), 'receita futura não conta como receita antes de receber');
+
+      // Recebi: vira receita de verdade com a data de hoje.
+      $('tabPrevisoes').click();
+      await wait(100);
+      check(money('forecastProjected').includes('1.400,00') && $('forecastProjected').classList.contains('positive'), 'saldo previsto no fim da aba Previsões, igual ao do Balanço');
+      doc().querySelector('#plannedListIncome .icon-btn.pay').click();
+      await wait(300);
+      check(!text('plannedListIncome').includes('Salário') && money('plannedTotalIncome').includes('0,00'), 'recebida sai da lista do mês');
+      $('tabBalanco').click();
+      await wait(100);
+      check(money('balance').includes('1.500,00') && money('tile-income').includes('1.500,00'), 'recebida vira receita do mês');
+      check(text('history').includes('Salário'), 'recebida aparece no histórico');
+      check(money('balanceProjected').includes('1.400,00'), 'previsto continua igual depois de receber');
+
+      // Arrastar para a esquerda: janeiro, com as previsões só de janeiro.
+      $('tabPrevisoes').click();
+      await wait(100);
+      await swipe(-120, 10);
+      check(text('monthLabel') === 'Janeiro de 2027', 'arrastar para a esquerda mostra o próximo mês');
+      check(text('plannedListIncome').includes('Salário') && text('plannedListIncome').includes('2/3') && money('plannedTotalIncome').includes('1.500,00'), 'janeiro mostra a receita prevista de janeiro');
+      check(!!$('forecastBalance') && text('forecastBalance').includes('janeiro'), 'balanço previsto de janeiro');
+      await swipe(-30);
+      check(text('monthLabel') === 'Janeiro de 2027', 'arraste curto não troca o mês');
+      await swipe(-90, 200);
+      check(text('monthLabel') === 'Janeiro de 2027', 'arraste mais vertical (rolagem) não troca o mês');
+      // Editar e excluir a receita prevista de janeiro.
+      doc().querySelector('#plannedListIncome .icon-btn:not(.pay)').click();
+      check($('txTitle').textContent === 'Editar receita futura' && $('txAmount').value === '1.500,00', 'editar receita futura');
+      check(!doc().querySelector('#plannedListIncome .icon-btn.pay'), 'mês futuro sem Recebi');
+      $('txDelete').click();
+      await wait(300);
+      check(!text('plannedListIncome').includes('Salário'), 'excluir receita futura');
+      await swipe(120);
+      check(text('monthLabel') === 'Dezembro de 2026', 'arrastar para a direita volta um mês');
+
+      // Despesas futuras continuam separadas.
+      check(money('plannedTotal').includes('100,00') && !text('plannedList').includes('Salário'), 'despesas e receitas futuras não se misturam');
+      check(!doc().querySelector('.budget-forecast'), 'sem orçamento, sem a linha Orçamento');
+
+      // Orçamento vira uma linha só nas despesas futuras.
+      $('tabOrcamento').click();
+      await wait(100);
+      doc().querySelector('[data-add="outras"] .budget-add').click();
+      doc().querySelector('[data-add="outras"] [data-value="uber"]').click();
+      fill('budget-uber', '300,00');
+      await wait(250);
+      doc().querySelector('[data-add="outras"] .budget-add').click();
+      doc().querySelector('[data-add="outras"] [data-value="academia"]').click();
+      fill('budget-academia', '120,00');
+      await wait(250);
+      $('tabPrevisoes').click();
+      await wait(100);
+      const row = doc().querySelector('#plannedList .budget-forecast');
+      check(!!row && row.textContent.includes('Orçamento') && money({ textContent: row.textContent }).includes('420,00'), 'linha Orçamento com a soma das categorias');
+      check(doc().querySelectorAll('#plannedList .budget-forecast').length === 1 && row.textContent.includes('2 categorias'), 'uma caixinha só para todo o orçamento');
+      check(money('plannedTotal').includes('520,00'), 'total previsto soma o orçamento');
+      // Falta gastar: Uber 300 − 100 (despesa futura) + Academia 120 = 320.
+      check(row.textContent.replace(/\s/g, ' ').includes('falta gastar R$ 320,00'), 'mostra quanto falta gastar');
+      check(!row.querySelector('.pay'), 'orçamento não tem Paguei');
+
+      // Balanço: 1.500 (recebido) − 100 (despesa futura) − 320 (orçamento que falta) = 1.080.
+      $('tabBalanco').click();
+      await wait(100);
+      check(money('balanceProjected').includes('1.080,00'), 'previsto desconta só o que falta gastar do orçamento');
+      $('fab').click();
+      $('addExpense').click();
+      $('txAmount').value = '50,00';
+      $('txCat').value = 'uber';
+      await submit();
+      check(money('balance').includes('1.450,00') && money('balanceProjected').includes('1.080,00'), 'gasto no orçamento não conta duas vezes');
+
+      // Próximo mês: o orçamento continua (referência do mês atual).
+      $('tabPrevisoes').click();
+      await wait(100);
+      $('nextMonth').click();
+      await wait(100);
+      const next = doc().querySelector('#plannedList .budget-forecast');
+      check(text('monthLabel') === 'Janeiro de 2027' && !!next && money({ textContent: next.textContent }).includes('420,00'), 'janeiro também mostra o orçamento');
+      $('prevMonth').click();
+      await wait(100);
+      $('newPlanned').click();
+      $('txAmount').value = '5.000,00';
+      $('txCat').value = 'uber';
+      await submit();
+      check($('forecastProjected').classList.contains('negative'), 'saldo previsto negativo fica vermelho na aba Previsões');
+      $('tabBalanco').click();
+      await wait(100);
+      check($('balanceProjected').classList.contains('negative'), 'previsto negativo fica vermelho no Balanço');
+      $('tabPrevisoes').click();
+      await wait(100);
+      $('nextMonth').click();
+      await wait(100);
+      doc().querySelector('#plannedList .budget-forecast .icon-btn').click();
+      await wait(100);
+      check(doc().title.startsWith('Orçamento') && text('monthLabel') === 'Janeiro de 2027', 'tocar leva à aba Orçamento do mesmo mês');
+    }
+    run().catch((e) => failures.push(`erro: ${e.stack || e}`)).finally(finish);
+  </script>
+</body>
+</html>

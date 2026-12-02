@@ -87,7 +87,7 @@
       check(!$('manageBtn').hidden, 'Categorias mostra o botão de gerenciar');
       $('tabOrcamento').click();
       check(!$('view').querySelector('#backupBtn') && $('manageBtn').hidden && !$('compareBtn'), 'Orçamento sem download, sem gerenciar e sem comparar');
-      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabCategorias,tabOrcamento', 'três abas na ordem Balanço, Categorias, Orçamento');
+      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabCategorias,tabOrcamento,tabPrevisoes', 'quatro abas na ordem Balanço, Categorias, Orçamento, Previsões');
       $('tabBalanco').click();
       const box = (el) => el.getBoundingClientRect();
       const titleCenter = box($('monthLabel')).left + box($('monthLabel')).width / 2;
@@ -101,7 +101,7 @@
 
       $('fab').click();
       $('addIncome').click();
-      check($('txDialog').open && $('txCatField').hidden && $('txDateField').hidden, 'receita pede só o valor');
+      check($('txDialog').open && !$('txCatField').hidden && $('txCatLabel').textContent === 'Categoria (opcional)' && $('txDateField').hidden, 'receita pede o valor e a categoria opcional');
       $('txAmount').value = '0';
       $('txForm').requestSubmit();
       await wait(100);
@@ -166,7 +166,7 @@
       const orcamentoCenter = box($('monthLabel')).left + box($('monthLabel')).width / 2;
       const orcamentoView = box($('view')).left + box($('view')).width / 2;
       check(text('monthLabel') === monthLabel(month) && Math.abs(orcamentoCenter - orcamentoView) < 1, `mês centralizado também em Categorias (diferença ${Math.abs(orcamentoCenter - orcamentoView).toFixed(1)}px)`);
-      check(doc().defaultView.getComputedStyle($('compareBtn')).fontSize === '13px', 'botão comparar compacto');
+      check(!$('compareBtn') && !!$('catViewExpense') && !!$('catViewIncome'), 'Categorias sem Comparar, com os botões Despesas e Receitas');
       check(doc().querySelector('#chartPopBtn') && (() => { $('chartPopBtn').click(); const sel = doc().querySelector('#chartPop [data-value="sub"]'); const ok = sel?.getAttribute('aria-selected') === 'true'; $('chartPopBtn').click(); return ok; })(), 'rosca abre em Subcategorias');
       $('chartPopBtn').click();
       doc().querySelector('#chartPop [data-value="main"]').click();

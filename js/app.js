@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { CATEGORY_COLORS, categoryColor, categoryIcon, fileGlyph, registerCategories } from './category-icons.js';
-import { COLOR_PALETTE, DEFAULT_ICON, drawIcon, ICON_LIBRARY, PICKER_ICONS } from './icon-library.js';
+import { COLOR_PALETTE, DEFAULT_ICON, DEFAULT_INCOME_ICON, drawIcon, ICON_LIBRARY, iconInfo, INCOME_COLOR, INCOME_ICONS, PICKER_ICONS } from './icon-library.js';
 import { parseVoice } from './voice.js';
 import { PAIS } from './edition.js';
 import { childrenOf, makeCategory, nextOrder, rootsOf } from './categories.js';
@@ -17,7 +17,9 @@ const state = {
   cats: [],
   budgets: [],
   planned: [], // despesas futuras: { id, month, categoryId, amountCents, description, createdAt }
-  budgetView: 'orcamento', // caixinha escolhida na aba Orçamento: 'orcamento' ou 'futuras'
+  plannedIncome: [], // receitas futuras: mesmo store 'planned', com type: 'income' (categoria de receita opcional)
+  incomeCats: [], // categorias de receita: kind 'income', únicas (sem subcategorias), sempre verdes
+  catView: 'despesas', // botões da aba Categorias: 'despesas' ou 'receitas'
   tab: 'balanco',
   currentMonth: monthOf(today()),
   month: monthOf(today()),
@@ -31,7 +33,7 @@ const state = {
   budgetPending: { month: null, ids: new Set() }, // escolhidas pelo +, ainda sem valor
 };
 
-const TITLES = { balanco: 'Balanço', categorias: 'Categorias', orcamento: 'Orçamento' };
+const TITLES = { balanco: 'Balanço', categorias: 'Categorias', orcamento: 'Orçamento', previsoes: 'Previsões' };
 const KIND_LABELS = { main: 'Principal', sub: 'Subcategoria', independent: 'Independente' };
 
 const ICONS = {
@@ -45,6 +47,7 @@ const ICONS = {
   dots: 'M12 5.5v.01M12 12v.01M12 18.5v.01',
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12l5 5 9-10',
+  target: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM12 12v.01',
   calendar: 'M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.5h16M8.5 3.5v5M15.5 3.5v5',
 };
 
@@ -74,7 +77,8 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
-const findCat = (id) => state.cats.find((c) => c.id === id);
+const findCat = (id) => state.cats.find((c) => c.id === id) ?? state.incomeCats.find((c) => c.id === id);
+const activeIncomeCats = () => state.incomeCats.filter((c) => !c.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 const activeRoots = () => rootsOf(state.cats).filter((c) => !c.archived);
 const activeChildren = (id) => childrenOf(state.cats, id).filter((c) => !c.archived);
 
@@ -114,9 +118,13 @@ async function reload() {
   if (oldTxs.length || oldBudgets.length || oldPlanned.length) {
     await db.deleteRecords(oldTxs.map((t) => t.id), oldBudgets.map((b) => b.id), oldPlanned.map((p) => p.id));
   }
-  state.planned = planned.filter((p) => p.month >= FIRST_MONTH);
+  // Despesas futuras não têm type (registros antigos); receitas futuras têm type: 'income'.
+  state.planned = planned.filter((p) => p.month >= FIRST_MONTH && p.type !== 'income');
+  state.plannedIncome = planned.filter((p) => p.month >= FIRST_MONTH && p.type === 'income');
   state.txs = transactions.filter((t) => isTracked(t.date));
-  state.cats = categories;
+  // Categorias de receita (kind 'income') ficam à parte: tudo o que é de despesa continua só com state.cats.
+  state.cats = categories.filter((c) => c.kind !== 'income');
+  state.incomeCats = categories.filter((c) => c.kind === 'income');
   registerCategories(categories);
   state.budgets = budgets.filter((b) => b.month >= FIRST_MONTH);
 }
@@ -139,6 +147,22 @@ async function commit(action, message, undo) {
 // Formulário de movimentação
 
 let txContext = null;
+
+// Receita e receita futura: categoria de receita opcional (só All Features).
+const incomeHasCat = (type) => !PAIS && (type === 'income' || type === 'plannedIncome');
+const txIsIncome = () => incomeHasCat(txContext?.type);
+
+function fillIncomeCategories(selected) {
+  const archived = findCat(selected);
+  $('txCat').replaceChildren(
+    h('option', { value: '' }, 'Sem categoria'),
+    ...activeIncomeCats().map((c) => h('option', { value: c.id }, c.name)),
+    ...(archived?.archived ? [h('option', { value: archived.id }, archived.name)] : []),
+  );
+  $('txCat').value = selected ?? '';
+  closeCatPicker();
+  syncCatButton();
+}
 
 function fillExpenseCategories(selected) {
   const options = activeRoots().map((root) => {
@@ -181,6 +205,14 @@ function checkIcon() {
 }
 
 function renderCatPicker() {
+  if (txIsIncome()) {
+    const archived = findCat($('txCat').value);
+    $('txCatList').replaceChildren(h('div', { class: 'cat-group' },
+      catChoice({ id: '', name: 'Sem categoria' }, false),
+      activeIncomeCats().map((c) => catChoice(c, false)),
+      archived?.archived ? catChoice(archived, false) : null));
+    return;
+  }
   const groups = activeRoots().map((root) => {
     if (root.kind === 'independent') return h('div', { class: 'cat-group' }, catChoice(root, false));
     const subs = activeChildren(root.id);
@@ -205,7 +237,7 @@ function syncCatButton() {
   const cat = findCat($('txCat').value);
   $('txCatBtn').replaceChildren(...[
     cat ? (categoryIcon(cat.id, 'cat-icon small') ?? h('span', { class: 'cat-icon small placeholder', 'aria-hidden': 'true' })) : null,
-    h('span', { class: `cat-select-text ${cat ? '' : 'is-placeholder'}` }, cat ? cat.name : 'Selecione a categoria'),
+    h('span', { class: `cat-select-text ${cat ? '' : 'is-placeholder'}` }, cat ? cat.name : txIsIncome() ? 'Sem categoria' : 'Selecione a categoria'),
     icon('chevron', 'cat-select-arrow'),
   ].filter(Boolean));
 }
@@ -237,13 +269,17 @@ function openTxForm(type, tx = null, voice = null) {
   // Despesa futura nova começa no mês em exibição, se for um mês futuro; senão, no mês atual.
   const base = !voice && state.month > state.currentMonth ? state.month : state.currentMonth;
   txContext = { type, tx, base };
-  // 'planned' = despesa futura: mesmo formulário da despesa, sem data.
-  const isPlanned = type === 'planned';
-  const isExpense = type === 'expense' || isPlanned;
-  $('txTitle').textContent = `${tx ? 'Editar' : 'Nova'} ${isPlanned ? 'despesa futura' : isExpense ? 'despesa' : 'receita'}`;
+  // 'planned' = despesa futura: mesmo formulário da despesa, sem data. 'plannedIncome' = receita futura (sem categoria).
+  const isPlanned = type === 'planned' || type === 'plannedIncome';
+  const isExpense = type === 'expense' || type === 'planned';
+  const kindName = type === 'planned' ? 'despesa futura' : type === 'plannedIncome' ? 'receita futura' : isExpense ? 'despesa' : 'receita';
+  $('txTitle').textContent = `${tx ? 'Editar' : 'Nova'} ${kindName}`;
   $('txAmount').value = tx ? fmtPlain(tx.amountCents) : '';
-  $('txCatField').hidden = !isExpense;
+  const withIncomeCat = incomeHasCat(type);
+  $('txCatField').hidden = !isExpense && !withIncomeCat;
+  $('txCatLabel').textContent = withIncomeCat ? 'Categoria (opcional)' : 'Categoria';
   if (isExpense) fillExpenseCategories(tx?.categoryId);
+  else if (withIncomeCat) fillIncomeCategories(tx?.categoryId);
   $('txDesc').placeholder = isExpense ? 'Ex.: corrida até a faculdade' : 'Ex.: salário, venda da rifa';
   $('txDesc').value = tx?.description ?? '';
   // A data é automática no cadastro; só aparece para corrigir uma movimentação já registrada.
@@ -364,9 +400,9 @@ function maskAmount(input) {
 async function submitTx(event) {
   event.preventDefault();
   const { type, tx: original } = txContext;
-  if (type === 'planned') return submitPlanned(original);
+  if (type === 'planned' || type === 'plannedIncome') return submitPlanned(original, type === 'plannedIncome');
   const amountCents = parseMoney($('txAmount').value);
-  const categoryId = type === 'expense' ? $('txCat').value : null;
+  const categoryId = type === 'expense' ? $('txCat').value : incomeHasCat(type) ? $('txCat').value || null : null;
   const date = original ? $('txDate').value : today();
   const description = $('txDesc').value.trim();
   const fail = (message) => { $('txError').textContent = message; };
@@ -431,7 +467,7 @@ function setRepeat(mode) {
 
 function addDateRow(value) {
   const input = h('input', {
-    type: 'date', class: 'tx-date-item', value, min: datesMin(), max: datesMax(), 'aria-label': 'Data da despesa',
+    type: 'date', class: 'tx-date-item', value, min: datesMin(), max: datesMax(), 'aria-label': 'Data',
     onChange: syncUntilNote, onInput: syncUntilNote,
   });
   const row = h('div', { class: 'date-row' }, input,
@@ -474,13 +510,15 @@ function syncUntilNote() {
   $('txUntilNote').textContent = text;
 }
 
-// Despesas futuras: valem para o mês atual (ou se repetem nos próximos) e já descontam do saldo previsto.
-async function submitPlanned(original) {
+// Despesas futuras (e receitas futuras): valem para o mês atual (ou se repetem nos próximos) e entram no saldo previsto.
+async function submitPlanned(original, income = false) {
   const amountCents = parseMoney($('txAmount').value);
-  const categoryId = $('txCat').value;
+  const categoryId = income ? (PAIS ? null : $('txCat').value || null) : $('txCat').value;
   const fail = (message) => { $('txError').textContent = message; };
+  const one = income ? 'Receita futura' : 'Despesa futura';
+  const many = income ? 'receitas futuras' : 'despesas futuras';
   if (!amountCents) return fail('Digite um valor maior que zero, como 1.234,56.');
-  if (!categoryId) return fail('Escolha a categoria da despesa.');
+  if (!income && !categoryId) return fail('Escolha a categoria da despesa.');
   const description = $('txDesc').value.trim();
   if (original) {
     const planned = { ...original, categoryId, amountCents, description };
@@ -490,8 +528,8 @@ async function submitPlanned(original) {
       planned.date = date;
       planned.month = monthOf(date);
     }
-    if (await commit(() => db.putPlanned(planned), 'Despesa futura atualizada.')) {
-      quickMessage = `Despesa futura salva: ${fmtMoney(amountCents)}`;
+    if (await commit(() => db.putPlanned(planned), `${one} atualizada.`)) {
+      quickMessage = `${one} salva: ${fmtMoney(amountCents)}`;
       $('txDialog').close();
     }
     return;
@@ -512,28 +550,41 @@ async function submitPlanned(original) {
   const seriesId = slots.length > 1 ? crypto.randomUUID() : null;
   const now = Date.now();
   const items = slots.map((slot, i) => ({
-    id: crypto.randomUUID(), createdAt: now + i, ...slot, categoryId, amountCents, description,
+    id: crypto.randomUUID(), createdAt: now + i, ...slot, categoryId, amountCents, description, ...(income ? { type: 'income' } : {}),
     ...(seriesId ? { seriesId, part: i + 1, parts: slots.length } : {}),
   }));
   const last = slots.at(-1);
   const message = slots.length > 1
-    ? (mode === 'custom' ? `${slots.length} despesas futuras salvas.` : `${slots.length} despesas futuras salvas, até ${monthLabel(last.month)}.`)
-    : 'Despesa futura salva.';
+    ? (mode === 'custom' ? `${slots.length} ${many} salvas.` : `${slots.length} ${many} salvas, até ${monthLabel(last.month)}.`)
+    : `${one} salva.`;
   if (await commit(() => db.putPlannedMany(items), message)) {
     quickMessage = slots.length > 1
       ? (mode === 'custom'
-        ? `Despesa futura salva: ${slots.length}× ${fmtMoney(amountCents)}`
-        : `Despesa futura salva: ${fmtMoney(amountCents)} por mês até ${monthLabel(last.month)}`)
-      : `Despesa futura salva: ${fmtMoney(amountCents)}`;
+        ? `${one} salva: ${slots.length}× ${fmtMoney(amountCents)}`
+        : `${one} salva: ${fmtMoney(amountCents)} por mês até ${monthLabel(last.month)}`)
+      : `${one} salva: ${fmtMoney(amountCents)}`;
     $('txDialog').close();
     navigator.storage?.persist?.();
   }
 }
 
 async function removePlanned(p) {
-  await commit(() => db.deletePlanned(p.id), 'Despesa futura excluída.', {
+  const one = p.type === 'income' ? 'Receita futura' : 'Despesa futura';
+  await commit(() => db.deletePlanned(p.id), `${one} excluída.`, {
     label: 'Desfazer',
-    run: () => commit(() => db.putPlanned(p), 'Despesa futura restaurada.'),
+    run: () => commit(() => db.putPlanned(p), `${one} restaurada.`),
+  });
+}
+
+// "Recebi": a receita futura vira uma receita de verdade com a data de hoje e sai da lista.
+async function receivePlanned(p) {
+  const tx = {
+    id: crypto.randomUUID(), createdAt: Date.now(), type: 'income', amountCents: p.amountCents,
+    date: today(), categoryId: p.categoryId ?? null, description: p.description ?? '',
+  };
+  return commit(() => db.payPlanned(p.id, tx), `Receita lançada: ${fmtMoney(p.amountCents)}`, {
+    label: 'Desfazer',
+    run: () => commit(() => db.unpayPlanned(p, tx.id), 'Voltou para receitas futuras.'),
   });
 }
 
@@ -550,6 +601,33 @@ async function payPlanned(p) {
 }
 
 const plannedOf = (month) => state.planned.filter((p) => p.month === month);
+const plannedIncomeOf = (month) => state.plannedIncome.filter((p) => p.month === month);
+
+// Orçamento como despesa futura (só All Features): todo mês o orçamento entra em Despesas futuras numa
+// linha só, "Orçamento", com a soma de todas as categorias. Mês sem orçamento próprio no futuro usa o do
+// mês atual (ele passa sozinho para o mês seguinte). No saldo previsto desconta só o que falta gastar:
+// orçamento − gasto − despesas futuras cadastradas na mesma categoria (para não contar duas vezes).
+function budgetForecast(month) {
+  if (PAIS) return null;
+  const valid = (b) => { const cat = findCat(b.categoryId); return cat && !cat.archived && cat.kind !== 'main'; };
+  let list = state.budgets.filter((b) => b.month === month && valid(b));
+  if (!list.length && month > state.currentMonth) list = state.budgets.filter((b) => b.month === state.currentMonth && valid(b));
+  if (!list.length) return null;
+  const used = (catId) => state.txs.filter((t) => t.type === 'expense' && t.categoryId === catId && monthOf(t.date) === month).reduce((sum, t) => sum + t.amountCents, 0)
+    + plannedOf(month).filter((p) => p.categoryId === catId).reduce((sum, p) => sum + p.amountCents, 0);
+  const total = list.reduce((sum, b) => sum + b.cents, 0);
+  const remaining = list.reduce((sum, b) => sum + Math.max(0, b.cents - used(b.categoryId)), 0);
+  return { total, remaining, count: list.length };
+}
+const budgetRemaining = (month) => budgetForecast(month)?.remaining ?? 0;
+
+// Saldo do mês com o saldo contínuo (o que veio antes, desde CARRY_FROM) e o previsto do mês:
+// saldo + receitas futuras − despesas futuras − o que falta gastar do orçamento.
+const netOf = (txs) => txs.reduce((sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents), 0);
+const monthBalance = (month) => netOf(state.txs.filter((t) => t.date >= CARRY_FROM && t.date < `${month}-01`)) + netOf(monthTxs(state.txs, month));
+const projectedOf = (month, balance = monthBalance(month)) => balance + plannedIncomeTotal(month) - plannedTotal(month) - budgetRemaining(month);
+const signClass = (cents) => (cents > 0 ? 'positive' : cents < 0 ? 'negative' : '');
+const plannedIncomeTotal = (month) => plannedIncomeOf(month).reduce((sum, p) => sum + p.amountCents, 0);
 
 // Pagar uma despesa futura com um toque: pela caixinha no formulário de despesa ou pela voz ("pagar despesa futura").
 const plannedSort = (a, b) => (a.date ?? `${a.month}-99`).localeCompare(b.date ?? `${b.month}-99`) || a.createdAt - b.createdAt;
@@ -614,7 +692,7 @@ const plannedTotal = (month) => plannedOf(month).reduce((sum, p) => sum + p.amou
 
 async function removeEditingTx() {
   const { tx, type } = txContext;
-  if (type === 'planned') {
+  if (type === 'planned' || type === 'plannedIncome') {
     $('txDialog').close();
     await removePlanned(tx);
     return;
@@ -641,7 +719,7 @@ const isFuture = () => state.month > state.currentMonth;
 
 // Meses da faixa de escolha: do primeiro mês até 12 meses à frente (ou até a última despesa futura).
 function stripMonths() {
-  const lastPlanned = state.planned.reduce((max, p) => (p.month > max ? p.month : max), '');
+  const lastPlanned = [...state.planned, ...state.plannedIncome].reduce((max, p) => (p.month > max ? p.month : max), '');
   let last = addMonths(state.currentMonth, PAIS ? 0 : 12);
   if (!PAIS && lastPlanned > last) last = lastPlanned;
   if (state.month > last) last = state.month;
@@ -888,12 +966,12 @@ function historyRow(t, editable = false) {
   const category = findCat(t.categoryId);
   const parent = findCat(category?.parentId);
   const meta = parent ? `${parent.name} · ${fmtDate(t.date)}` : fmtDate(t.date);
-  const name = isIncome ? 'Receita' : category?.name ?? 'Sem categoria';
+  const name = isIncome ? category?.name ?? 'Receita' : category?.name ?? 'Sem categoria';
   const props = editable
     ? { class: 'tx-row', type: 'button', 'aria-label': `Editar ${name}, ${fmtMoney(t.amountCents)}, ${fmtDate(t.date)}`, onClick: () => openTxForm(t.type, t) }
     : { class: 'tx-row static' };
   return h('li', {}, h(editable ? 'button' : 'div', props,
-  categoryIcon(isIncome ? 'receita' : t.categoryId) || h('span', { class: `badge-icon ${t.type}` }, icon(isIncome ? 'up' : 'down')),
+  (isIncome ? categoryIcon(t.categoryId) ?? categoryIcon('receita') : categoryIcon(t.categoryId)) || h('span', { class: `badge-icon ${t.type}` }, icon(isIncome ? 'up' : 'down')),
   h('span', { class: 'tx-main' }, h('span', { class: 'tx-name' }, name),
     t.description ? h('span', { class: 'tx-desc' }, t.description) : null,
     h('span', { class: 'tx-meta' }, meta)),
@@ -1005,8 +1083,10 @@ function viewBalanco() {
   // Saldo contínuo: o que sobrou (ou faltou) antes do período continua valendo. Não vira receita: Receitas e
   // Despesas seguem contando só o período.
   const periodStart = { day: state.bal.day, today: today(), week: weekStart(today()), month: `${state.month}-01` }[balPeriod];
-  const carried = state.txs.filter((t) => t.date < periodStart).reduce((sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents), 0);
+  // O saldo contínuo começa em novembro/2026: o resultado de outubro fica só em outubro.
+  const carried = state.txs.filter((t) => t.date >= CARRY_FROM && t.date < periodStart).reduce((sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents), 0);
   const balance = carried + periodTxs.reduce((sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents), 0);
+  const projected = projectedOf(state.month, balance);
   // Saldo, Receitas e Despesas seguem o período escolhido na setinha do Saldo.
   const suffix = { today: 'de hoje', week: 'da semana', month: 'do mês', day: `de ${shortDate(state.bal.day)}` }[balPeriod];
   const heroLabel = `Saldo ${suffix}`;
@@ -1021,12 +1101,12 @@ function viewBalanco() {
       h('p', { class: 'hero-label' }, heroLabel),
       h('div', { class: 'hero-row' },
         h('p', { class: `hero-value ${balance < 0 ? 'negative' : ''}`, id: 'balance' }, fmtMoney(balance)),
-        // Só no período do mês: o saldo depois de pagar as despesas futuras, transparente, logo abaixo do saldo.
-        balPeriod === 'month' && plannedTotal(state.month)
+        // Só no período do mês: o saldo com as receitas futuras e depois de pagar as despesas futuras, transparente.
+        balPeriod === 'month' && (plannedTotal(state.month) || plannedIncomeTotal(state.month) || budgetRemaining(state.month))
           ? h('p', {
-            class: `hero-projected ${balance - plannedTotal(state.month) < 0 ? 'negative' : ''}`, id: 'balanceProjected',
-            'aria-label': `Depois das despesas futuras: ${fmtMoney(balance - plannedTotal(state.month))}`,
-          }, h('span', { class: 'hero-projected-value' }, fmtMoney(balance - plannedTotal(state.month))),
+            class: `hero-projected ${signClass(projected)}`, id: 'balanceProjected',
+            'aria-label': `Com as receitas e despesas futuras e o orçamento que falta gastar: ${fmtMoney(projected)}`,
+          }, h('span', { class: 'hero-projected-value' }, fmtMoney(projected)),
           h('span', { class: 'hero-projected-label' }, 'previsto'))
           : null)),
     h('div', { class: 'tiles' },
@@ -1175,6 +1255,9 @@ function weekStart(date) {
   return today(day);
 }
 
+// Primeiro dia que entra no saldo contínuo (o que veio antes não passa para os meses seguintes).
+const CARRY_FROM = '2026-11-01';
+
 const PERIODS = { today: 'Hoje', week: 'Esta semana', month: 'Mês' };
 
 const shortDate = (date) => (date ? fmtDate(date).slice(0, 5) : '');
@@ -1290,10 +1373,13 @@ function viewCategorias() {
   const total = txs.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amountCents, 0);
   const emptyText = { today: 'Nenhuma despesa hoje.', week: 'Nenhuma despesa nesta semana.', month: 'Nenhuma despesa neste mês.', day: `Nenhuma despesa em ${shortDate(state.chart.day)}.` }[period];
 
-  if (!activeRoots().length && !groups.length) return [monthBar(), welcomeCard()];
+  // All Features: o Comparar fica só no Balanço; aqui entram os botões Despesas e Receitas.
+  const head = PAIS ? [monthBar()] : [monthBar({ compare: false }), catViewSwitch()];
+  if (!PAIS && state.catView === 'receitas') return [...head, ...viewIncomeCategorias()];
+  if (!activeRoots().length && !groups.length) return [...head, welcomeCard()];
 
   return [
-    monthBar(),
+    ...head,
     h('section', { class: 'card donut-card' },
       editPop('chartPop', 'Opções do gráfico',
         h('p', { class: 'pop-title' }, 'Mostrar'),
@@ -1308,6 +1394,109 @@ function viewCategorias() {
         )))
         : h('p', { class: 'note' }, emptyText)),
     groups.map((g) => categoryCard(g, colorOf(g))),
+  ];
+}
+
+// Botões logo abaixo do mês na aba Categorias: categorias de despesas e categorias de receitas.
+function catViewSwitch() {
+  const tab = (view, id, label) => h('button', {
+    type: 'button', role: 'tab', id, 'aria-selected': String(state.catView === view),
+    onClick: () => { if (state.catView !== view) { state.catView = view; state.pop = null; render(); } },
+  }, label);
+  return h('div', { class: 'seg budget-switch cat-switch', role: 'tablist', 'aria-label': 'Categorias de despesas ou de receitas' },
+    tab('despesas', 'catViewExpense', 'Despesas'),
+    tab('receitas', 'catViewIncome', 'Receitas'));
+}
+
+// Fatias das receitas: tons de verde, um por categoria (as sem categoria juntas). Mais de 8: "Outras".
+const INCOME_SERIES = ['#16A34A', '#4ADE80', '#15803D', '#86EFAC', '#0D9488', '#65A30D', '#166534', '#2DD4BF'];
+const NO_INCOME_CAT = 'sem-categoria-receita';
+
+function incomeSegments(txs) {
+  const got = new Map();
+  for (const t of txs) if (t.type === 'income') {
+    const key = findCat(t.categoryId) ? t.categoryId : NO_INCOME_CAT;
+    got.set(key, (got.get(key) ?? 0) + t.amountCents);
+  }
+  const sum = [...got.values()].reduce((a, b) => a + b, 0);
+  const sorted = [...got].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const own = sorted.slice(0, sorted.length > 8 ? 7 : 8).map(([id, total], i) => ({
+    id, name: id === NO_INCOME_CAT ? 'Sem categoria' : findCat(id).name, total, share: total / sum,
+    color: id === NO_INCOME_CAT ? 'var(--muted)' : INCOME_SERIES[i % INCOME_SERIES.length],
+  }));
+  const rest = sorted.slice(own.length).reduce((a, [, v]) => a + v, 0);
+  return rest ? [...own, { id: 'outras', name: 'Outras', total: rest, share: rest / sum, color: 'var(--muted)' }] : own;
+}
+
+// Card de uma categoria de receita: ícone verde, nome, total do mês, receitas futuras do mês ("previsto")
+// e, ao abrir, as receitas do mês.
+function incomeCard(cat, total, txs, planned) {
+  const key = `inc:${cat.id}`;
+  const open = state.expanded.has(key);
+  const card = h('section', { class: `card cat-card income-card ${open ? 'open' : ''}`, 'data-income-category': cat.id });
+  const bodyId = `body-inc-${cat.id}`;
+  card.append(h('div', { class: 'cat-head' },
+    categoryIcon(cat.id) ?? h('span', { class: 'badge-icon income' }, icon('up')),
+    h('h2', { class: 'cat-title' }, cat.name),
+    h('span', { class: 'cat-total income' }, fmtMoney(total),
+      planned ? h('span', { class: 'cat-committed income', 'aria-label': `mais ${fmtMoney(planned)} em receitas futuras` }, `+${fmtMoney(planned)} previsto`) : null),
+    txs.length
+      ? h('button', {
+        class: 'icon-btn cat-arrow', type: 'button', 'aria-expanded': String(open), 'aria-controls': bodyId,
+        'aria-label': `${open ? 'Recolher' : 'Expandir'} ${cat.name}`,
+        onClick: (e) => toggleCard(card, e.currentTarget, { ...cat, id: key }),
+      }, icon('chevron'))
+      : h('span', { class: 'cat-spacer' })));
+  if (txs.length) {
+    card.append(h('div', { class: 'cat-body', id: bodyId }, h('div', {},
+      h('ul', { class: 'sub-txs income-txs' }, sortTxs(txs).map((t) => h('li', { class: 'sub-tx' },
+        h('span', { class: 'sub-tx-main' },
+          h('span', { class: `sub-tx-desc ${t.description ? '' : 'none'}` }, t.description || 'Sem detalhes'),
+          h('span', { class: 'sub-tx-date' }, fmtDate(t.date))),
+        h('span', { class: 'sub-tx-value' }, fmtMoney(t.amountCents))))))));
+  }
+  return card;
+}
+
+// Aba Categorias › Receitas: mesmo gráfico e mesmos cards das despesas, com as categorias de receita.
+function viewIncomeCategorias() {
+  const period = effectivePeriod(state.chart);
+  const txs = chartTxs(period, state.chart.day);
+  const segments = incomeSegments(txs);
+  const total = txs.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amountCents, 0);
+  const emptyText = { today: 'Nenhuma receita hoje.', week: 'Nenhuma receita nesta semana.', month: 'Nenhuma receita neste mês.', day: `Nenhuma receita em ${shortDate(state.chart.day)}.` }[period];
+  const monthIncome = monthTxs(state.txs, state.month).filter((t) => t.type === 'income');
+  const plannedIn = plannedIncomeOf(state.month);
+  const cards = [];
+  for (const cat of [...activeIncomeCats(), ...state.incomeCats.filter((c) => c.archived)]) {
+    const list = monthIncome.filter((t) => t.categoryId === cat.id);
+    const planned = plannedIn.filter((p) => p.categoryId === cat.id).reduce((sum, p) => sum + p.amountCents, 0);
+    if (cat.archived && !list.length) continue;
+    cards.push(incomeCard(cat, list.reduce((sum, t) => sum + t.amountCents, 0), list, planned));
+  }
+  const loose = monthIncome.filter((t) => !findCat(t.categoryId));
+  const loosePlanned = plannedIn.filter((p) => !findCat(p.categoryId)).reduce((sum, p) => sum + p.amountCents, 0);
+  if (loose.length || loosePlanned) {
+    cards.push(incomeCard({ id: NO_INCOME_CAT, name: 'Sem categoria' }, loose.reduce((sum, t) => sum + t.amountCents, 0), loose, loosePlanned));
+  }
+  if (!activeIncomeCats().length && !monthIncome.length) {
+    return [h('section', { class: 'card welcome-card' },
+      h('h2', {}, 'Crie suas categorias de receita'),
+      h('p', { class: 'note' }, 'Separe o que entra por tipo: Salário, Freelance, Vendas, Pix… As categorias de receita são únicas (sem subcategorias) e todas verdes.'),
+      h('button', { class: 'btn primary', type: 'button', id: 'welcomeNewIncome', onClick: () => openNewCategory({ kind: 'income' }) }, '+ Nova categoria de receita'))];
+  }
+  return [
+    h('section', { class: 'card donut-card income-donut' },
+      editPop('chartPop', 'Opções do gráfico',
+        h('p', { class: 'pop-title' }, 'Período'),
+        periodPicker(state.chart, 'chartDay', 'Período do gráfico')),
+      donutChart(segments, total, period === 'month' ? 'Receitas' : period === 'day' ? shortDate(state.chart.day) : PERIODS[period]),
+      segments.length
+        ? h('div', { class: 'legend', id: 'chartLegend' }, segments.map((sg) => h('div', { class: 'legend-row' },
+          h('i', { class: 'key', style: `background:${sg.color}` }),
+          h('span', {}, sg.name))))
+        : h('p', { class: 'note' }, emptyText)),
+    ...cards,
   ];
 }
 
@@ -1358,11 +1547,12 @@ function closeParentPicker() {
 }
 
 const selectedKind = () => $('catForm').elements.catKind.value;
-const formKind = () => catContext?.cat?.kind ?? selectedKind();
+const formKind = () => (catContext?.income ? 'income' : catContext?.cat?.kind ?? selectedKind());
 const FALLBACK_COLOR = '#475569';
 
 // Cor que o ícone vai ter: subcategoria herda a da principal escolhida; as outras usam a cor marcada.
 function formColor() {
+  if (formKind() === 'income') return INCOME_COLOR;
   if (formKind() === 'sub') return categoryColor($('catParent').value) ?? FALLBACK_COLOR;
   return catContext.color;
 }
@@ -1388,9 +1578,14 @@ function renderIconGrid() {
   const color = formColor();
   const scroll = $('catIcons').scrollTop;
   // Versão dos pais: só os 21 ícones da lista reduzida (o ícone atual da categoria entra também). A versão normal mostra os 52.
-  const keys = new Set(PAIS ? PICKER_ICONS : ICON_LIBRARY.map(([key]) => key));
+  // Categoria de receita: a grade própria de ícones de receita.
+  const income = formKind() === 'income';
+  const keys = new Set(income ? INCOME_ICONS : PAIS ? PICKER_ICONS : ICON_LIBRARY.map(([key]) => key));
   if (catContext.icon) keys.add(catContext.icon);
-  $('catIcons').replaceChildren(...ICON_LIBRARY.filter(([key]) => keys.has(key)).map(([key, label]) => {
+  const entries = income
+    ? [...keys].map((key) => iconInfo(key)).filter(Boolean).map((i) => [i.key, i.label])
+    : ICON_LIBRARY.filter(([key]) => keys.has(key));
+  $('catIcons').replaceChildren(...entries.map(([key, label]) => {
     const selected = key === catContext.icon;
     return h('button', {
       type: 'button', role: 'radio', class: `icon-choice ${selected ? 'selected' : ''}`, 'aria-checked': String(selected),
@@ -1413,28 +1608,35 @@ function pickIcon(key, button) {
 
 function syncCatForm() {
   const isSub = formKind() === 'sub';
+  const income = formKind() === 'income';
   $('catParentField').hidden = !isSub;
-  $('catColorField').hidden = isSub;
+  $('catColorField').hidden = isSub || income;
   const parent = findCat($('catParent').value);
-  $('catColorNote').hidden = !isSub;
-  $('catColorNote').textContent = parent
-    ? `A cor é a mesma de "${parent.name}". Para mudar, edite a categoria principal.`
-    : 'A subcategoria usa a mesma cor da categoria principal.';
+  $('catColorNote').hidden = !isSub && !income;
+  $('catColorNote').textContent = income
+    ? 'Categorias de receita são sempre verdes e não têm subcategorias.'
+    : parent
+      ? `A cor é a mesma de "${parent.name}". Para mudar, edite a categoria principal.`
+      : 'A subcategoria usa a mesma cor da categoria principal.';
   renderIconGrid();
 }
 
 // preset: { kind, parentId } para abrir já como subcategoria de uma principal.
 function openCatForm(cat = null, preset = {}) {
+  const income = cat ? cat.kind === 'income' : preset.kind === 'income';
   catContext = {
     cat,
+    income,
     // Categorias antigas sem ícone escolhido continuam com o desenho de antes até a pessoa marcar um.
-    icon: cat ? cat.icon ?? null : DEFAULT_ICON,
-    color: (cat && cat.kind !== 'sub' ? categoryColor(cat.id) : null) ?? suggestColor(),
+    icon: cat ? cat.icon ?? null : income ? DEFAULT_INCOME_ICON : DEFAULT_ICON,
+    color: income ? INCOME_COLOR : (cat && cat.kind !== 'sub' ? categoryColor(cat.id) : null) ?? suggestColor(),
   };
   $('catForm').reset();
-  if (!cat && preset.kind) $('catForm').elements.catKind.value = preset.kind;
-  $('catTitle').textContent = cat ? 'Editar categoria' : preset.kind === 'sub' ? 'Nova subcategoria' : 'Nova categoria';
-  $('catKindField').hidden = !!cat;
+  if (!cat && preset.kind && !income) $('catForm').elements.catKind.value = preset.kind;
+  $('catTitle').textContent = income
+    ? (cat ? 'Editar categoria de receita' : 'Nova categoria de receita')
+    : cat ? 'Editar categoria' : preset.kind === 'sub' ? 'Nova subcategoria' : 'Nova categoria';
+  $('catKindField').hidden = !!cat || income;
   $('catName').value = cat?.name ?? '';
   $('catError').textContent = '';
   fillParents(cat?.parentId ?? preset.parentId);
@@ -1454,6 +1656,17 @@ async function submitCat(event) {
   const fail = (message) => { $('catError').textContent = message; };
 
   if (!name) return fail('Digite o nome da categoria.');
+  if (kind === 'income') {
+    if (state.incomeCats.some((c) => !c.archived && c.id !== cat?.id && c.name.toLowerCase() === name.toLowerCase())) {
+      return fail('Já existe uma categoria de receita com esse nome.');
+    }
+    const order = state.incomeCats.reduce((max, c) => Math.max(max, c.order ?? 0), -1) + 1;
+    const item = cat ? { ...cat, name } : makeCategory(crypto.randomUUID(), name, 'income', null, order);
+    item.icon = catContext.icon ?? DEFAULT_INCOME_ICON;
+    item.color = INCOME_COLOR;
+    if (await commit(() => db.putCategory(item), cat ? 'Categoria atualizada.' : 'Categoria de receita criada.')) $('catDialog').close();
+    return;
+  }
   if (kind === 'sub' && !parentId) return fail('Crie uma categoria principal primeiro.');
   const duplicate = state.cats.some((c) => !c.archived && c.id !== cat?.id && c.parentId === parentId &&
     c.name.toLowerCase() === name.toLowerCase());
@@ -1470,6 +1683,12 @@ async function submitCat(event) {
 }
 
 async function removeCategory(cat) {
+  if (cat.kind === 'income') {
+    const used = state.txs.some((t) => t.categoryId === cat.id);
+    if (used && !await confirmDialog(`Excluir "${cat.name}"?`, 'As receitas já lançadas continuam no histórico e nos totais dos meses em que foram registradas.', 'Excluir')) return;
+    await commit(() => db.removeCategories({ archived: used ? [{ ...cat, archived: true }] : [], removedIds: used ? [] : [cat.id], budgetIds: [] }), 'Categoria excluída.');
+    return;
+  }
   const family = [cat, ...childrenOf(state.cats, cat.id)];
   const familyIds = new Set(family.map((c) => c.id));
   const linked = state.txs.filter((t) => familyIds.has(t.categoryId));
@@ -1506,6 +1725,13 @@ function manageRow(cat, child) {
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Editar ${cat.name}`, onClick: () => openCatForm(cat) }, icon('edit')),
     h('button', { class: 'icon-btn delete', type: 'button', 'aria-label': `Excluir ${cat.name}`, onClick: () => removeCategory(cat) }, icon('trash')));
 }
+
+const panelIncomeCategorias = () => [
+  h('div', { class: `panel-actions ${activeIncomeCats().length ? '' : 'is-empty'}` },
+    h('button', { class: 'btn primary', type: 'button', id: 'newIncomeCategory', onClick: () => openCatForm(null, { kind: 'income' }) }, '+ Nova categoria de receita')),
+  activeIncomeCats().length ? null : h('p', { class: 'note manage-empty' }, 'Nenhuma categoria de receita ainda. Cadastre uma para ela aparecer aqui.'),
+  activeIncomeCats().map((c) => manageRow(c, false)),
+];
 
 const panelCategorias = () => [
   // Sem nenhuma categoria (primeira vez no app): o botão fica centralizado, com um aviso curto embaixo.
@@ -1548,17 +1774,25 @@ function copyPreviousBudgets(previous) {
 }
 
 // As duas caixinhas logo abaixo do mês: Orçamento e Despesas futuras.
-function budgetSwitch() {
-  const pick = (view) => () => { state.budgetView = view; render(); };
-  const tab = (view, id, label) => h('button', {
-    type: 'button', role: 'tab', id, 'aria-selected': String(state.budgetView === view), onClick: pick(view),
-  }, label);
-  return h('div', { class: 'seg budget-switch', role: 'tablist', 'aria-label': 'Orçamento ou despesas futuras' },
-    tab('orcamento', 'budgetViewLimits', 'Orçamento'),
-    tab('futuras', 'budgetViewFuture', 'Despesas futuras'));
-}
-
 function plannedRow(p, editable, canPay = editable) {
+  if (p.type === 'income') {
+    // Receita futura: com categoria de receita, o nome é o da categoria e os Detalhes vão embaixo;
+    // sem categoria, o nome é o Detalhes (ou "Receita").
+    const icat = findCat(p.categoryId);
+    const name = icat?.name ?? (p.description || 'Receita');
+    const meta = [p.date ? `Dia ${shortDate(p.date)}` : '', icat ? p.description : '', p.parts ? `${p.part}/${p.parts}` : ''].filter(Boolean).join(' · ');
+    return h('li', { class: 'planned-row income', 'data-planned': p.id },
+      (icat ? categoryIcon(icat.id, 'cat-icon small') : null) ?? h('span', { class: 'badge-icon income small', 'aria-hidden': 'true' }, icon('up')),
+      h('span', { class: 'planned-text' },
+        h('span', { class: 'planned-cat' }, name),
+        meta ? h('span', { class: 'planned-desc' }, meta) : null),
+      h('span', { class: 'planned-value' }, fmtMoney(p.amountCents)),
+      editable
+        ? h('span', { class: 'planned-actions' },
+          canPay ? h('button', { class: 'icon-btn pay', type: 'button', 'aria-label': `Recebi ${name}: lançar como receita`, title: 'Recebi: lançar como receita', onClick: () => receivePlanned(p) }, icon('check')) : null,
+          h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Editar receita futura ${name}`, onClick: () => openTxForm('plannedIncome', p) }, icon('edit')))
+        : null);
+  }
   const cat = findCat(p.categoryId);
   return h('li', { class: 'planned-row', 'data-planned': p.id },
     categoryIcon(p.categoryId, 'cat-icon small') ?? h('span', { class: 'cat-icon small placeholder', 'aria-hidden': 'true' }),
@@ -1573,55 +1807,83 @@ function plannedRow(p, editable, canPay = editable) {
       : null);
 }
 
-// editable: mês atual (tudo) ou mês futuro (cadastrar, editar e excluir; "Paguei" só no mês atual).
-function viewFuturas(editable) {
-  const future = isFuture();
+// Linha única "Orçamento" nas despesas futuras: soma de todos os orçamentos do mês. Tocar leva à aba Orçamento.
+function budgetForecastRow(month) {
+  const f = budgetForecast(month);
+  if (!f) return null;
+  const desc = [`${f.count} ${f.count === 1 ? 'categoria' : 'categorias'}`, month >= state.currentMonth ? `falta gastar ${fmtMoney(f.remaining)}` : ''].filter(Boolean).join(' · ');
+  return h('li', { class: 'planned-row budget-forecast', 'data-planned': `orcamento:${month}` },
+    h('span', { class: 'badge-icon expense small budget-forecast-icon', 'aria-hidden': 'true' }, icon('target')),
+    h('span', { class: 'planned-text' },
+      h('span', { class: 'planned-cat' }, 'Orçamento'),
+      h('span', { class: 'planned-desc' }, desc)),
+    h('span', { class: 'planned-value' }, fmtMoney(f.total)),
+    h('span', { class: 'planned-actions' },
+      h('button', {
+        class: 'icon-btn', type: 'button', 'aria-label': 'Ver o orçamento', title: 'Ver o orçamento',
+        onClick: () => { if (state.month !== month) state.month = month; setTab('orcamento'); },
+      }, icon('next'))));
+}
+
+// Um bloco por tipo, só do mês em exibição: título com o total, a lista e o botão de cadastrar.
+// editable: mês atual (tudo) ou mês futuro (cadastrar, editar e excluir; "Paguei"/"Recebi" só no mês atual).
+// income: receitas previstas (mesmo padrão das despesas, sem categoria).
+function forecastBlock(editable, income = false) {
   const isCurrent = state.month === state.currentMonth;
-  const items = plannedOf(state.month)
+  const word = income ? 'receita futura' : 'despesa futura';
+  const items = (income ? plannedIncomeOf(state.month) : plannedOf(state.month))
     .slice()
     .sort((a, b) => (a.date ?? '9').localeCompare(b.date ?? '9') || (findCat(a.categoryId)?.order ?? 0) - (findCat(b.categoryId)?.order ?? 0) || a.createdAt - b.createdAt);
-  const total = items.reduce((sum, p) => sum + p.amountCents, 0);
-  return [
+  const budgetRow = income ? null : budgetForecastRow(state.month);
+  const total = items.reduce((sum, p) => sum + p.amountCents, 0) + (budgetRow ? budgetForecast(state.month).total : 0);
+  const suffix = income ? 'Income' : '';
+  const noCats = !income && !activeRoots().length && !items.length && !budgetRow;
+  return h('section', { class: `card planned-card forecast-block ${income ? 'income' : 'expense'}`, id: `plannedList${suffix}` },
+    h('div', { class: 'planned-total forecast-head' },
+      h('h2', { class: 'forecast-block-title' }, income ? 'Receitas previstas' : 'Despesas previstas'),
+      h('strong', { id: `plannedTotal${suffix}` }, fmtMoney(total))),
+    items.length || budgetRow
+      ? h('ul', { class: 'planned-list' }, budgetRow, items.map((p) => plannedRow(p, editable, isCurrent)))
+      : h('p', { class: 'note forecast-empty' }, noCats
+        ? 'Nenhuma categoria ainda. Crie suas categorias na aba Categorias para cadastrar despesas futuras.'
+        : `Nenhuma ${word} em ${monthLabel(state.month)}.`),
     editable
-      ? h('div', { class: 'panel-actions planned-new' },
-        h('button', { class: 'btn primary', type: 'button', id: 'newPlanned', onClick: () => openTxForm('planned') }, '+ Nova despesa futura'))
-      : h('p', { class: 'note budget-note' }, 'Mês encerrado: só para consulta.'),
-    h('section', { class: 'card planned-card', id: 'plannedList' },
-      items.length
-        ? [
-          h('div', { class: 'planned-total' }, h('span', {}, 'Total previsto'), h('strong', { id: 'plannedTotal' }, fmtMoney(total))),
-          h('ul', { class: 'planned-list' }, items.map((p) => plannedRow(p, editable, isCurrent))),
-        ]
-        : empty(future ? `Nenhuma despesa futura em ${monthLabel(state.month)}.` : editable ? 'Nenhuma despesa futura. Cadastre o que ainda vai pagar neste mês.' : 'Nenhuma despesa futura neste mês.')),
-    isCurrent ? nextMonthsCard() : null,
+      ? (noCats ? null : h('button', { class: 'btn forecast-add', type: 'button', id: `newPlanned${suffix}`, onClick: () => openTxForm(income ? 'plannedIncome' : 'planned') }, `+ Nova ${word}`))
+      : h('p', { class: 'note forecast-empty' }, 'Mês encerrado: só para consulta.'));
+}
+
+// Aba Previsões (só All Features): só o mês em exibição — receitas previstas, despesas previstas e o
+// saldo previsto. Arrastar para o lado troca o mês (para a esquerda: próximo; para a direita: anterior).
+function viewPrevisoes() {
+  const editable = state.month >= state.currentMonth;
+  return [
+    monthBar({ compare: false }),
+    h('p', { class: 'forecast-hint' }, 'Arraste para o lado para ver outro mês'),
+    forecastBlock(editable, true),
+    forecastBlock(editable),
+    forecastBalanceCard(),
   ];
 }
 
-// Despesas já lançadas para os próximos meses (pela repetição). Entram no saldo previsto quando o mês chegar.
-function nextMonthsCard() {
-  const later = state.planned.filter((p) => p.month > state.currentMonth).sort((a, b) => a.month.localeCompare(b.month) || a.createdAt - b.createdAt);
-  if (!later.length) return null;
-  const months = [...new Set(later.map((p) => p.month))];
-  return h('section', { class: 'card planned-card', id: 'plannedNext' },
-    h('h2', { class: 'planned-next-title' }, 'Próximos meses'),
-    months.map((m) => {
-      const items = later.filter((p) => p.month === m);
-      return h('div', { class: 'planned-month', 'data-month': m },
-        h('div', { class: 'planned-total' }, h('span', {}, monthLabel(m)), h('strong', {}, fmtMoney(items.reduce((s, p) => s + p.amountCents, 0)))),
-        h('ul', { class: 'planned-list' }, items.map((p) => plannedRow(p, true, false))));
-    }));
+// Fim da aba Previsões: o saldo previsto do mês (o mesmo valor que aparece embaixo do saldo no Balanço).
+function forecastBalanceCard() {
+  const m = state.month;
+  const balance = monthBalance(m);
+  const projected = projectedOf(m, balance);
+  const line = (label, cents, sign) => h('div', { class: 'forecast-line' },
+    h('span', {}, label), h('span', { class: 'forecast-line-value' }, `${sign ? `${sign} ` : ''}${fmtMoney(cents)}`));
+  return h('section', { class: 'card forecast-balance', id: 'forecastBalance' },
+    h('p', { class: 'forecast-balance-label' }, `Balanço previsto de ${monthLabel(m).split(' ')[0].toLowerCase()}`),
+    h('p', { class: `forecast-balance-value ${signClass(projected)}`, id: 'forecastProjected' }, fmtMoney(projected)),
+    h('div', { class: 'forecast-lines' },
+      line(`Saldo de ${monthLabel(m).split(' ')[0].toLowerCase()}`, balance, ''),
+      line('Receitas previstas', plannedIncomeTotal(m), '+'),
+      line('Despesas previstas', plannedTotal(m), '−'),
+      budgetForecast(m) ? line('Orçamento que falta gastar', budgetRemaining(m), '−') : null));
 }
 
 function viewOrcamento() {
   const editable = state.month === state.currentMonth;
-  if (state.budgetView === 'futuras') {
-    const plannedEditable = state.month >= state.currentMonth;
-    if (!activeRoots().length && !plannedOf(state.month).length) {
-      return [monthBar({ compare: false }), budgetSwitch(), h('section', { class: 'card' },
-        h('p', { class: 'note' }, 'Nenhuma categoria ainda. Crie suas categorias na aba Categorias para cadastrar despesas futuras.'))];
-    }
-    return [monthBar({ compare: false }), budgetSwitch(), ...viewFuturas(plannedEditable)];
-  }
   // Categoria principal não tem orçamento próprio: quem recebe valor são as subcategorias.
   const rows = budgetRows(state.txs, state.month, state.cats, state.budgets);
   const hasBudget = rows.some((r) => r.cat.kind !== 'main' && r.budget !== null);
@@ -1633,7 +1895,7 @@ function viewOrcamento() {
   });
 
   if (!rows.length) {
-    return [monthBar({ compare: false }), budgetSwitch(), h('section', { class: 'card' },
+    return [monthBar({ compare: false }), h('section', { class: 'card' },
       h('p', { class: 'note' }, 'Nenhuma categoria ainda. Crie suas categorias na aba Categorias para definir os orçamentos.'))];
   }
 
@@ -1682,7 +1944,6 @@ function viewOrcamento() {
 
   return [
     monthBar({ compare: false }),
-    budgetSwitch(),
     editable ? null : h('p', { class: 'note budget-note' }, isFuture() ? 'Mês futuro: o orçamento é definido quando o mês chegar.' : 'Mês encerrado: só para consulta.'),
     editable && !hasBudget && previous.length
       ? h('div', { class: 'panel-actions' }, h('button', {
@@ -1723,11 +1984,13 @@ function addBudgetButton(key, label, groups, wide = false) {
 function renderManage() {
   if (!$('manageDialog').open) return;
   const focused = document.activeElement?.id;
-  $('manageBody').replaceChildren(...panelCategorias().flat().filter(Boolean));
+  const income = !PAIS && state.catView === 'receitas';
+  $('manageTitle').textContent = income ? 'Categorias de receita' : 'Gerenciar categorias';
+  $('manageBody').replaceChildren(...(income ? panelIncomeCategorias() : panelCategorias()).flat().filter(Boolean));
   if (focused) $(focused)?.focus();
 }
 
-const VIEWS = { orcamento: viewOrcamento, categorias: viewCategorias, balanco: viewBalanco };
+const VIEWS = { orcamento: viewOrcamento, categorias: viewCategorias, balanco: viewBalanco, previsoes: viewPrevisoes };
 
 function render() {
   hideTooltip();
@@ -1737,7 +2000,7 @@ function render() {
   $('fabWrap').hidden = !isBalanco;
   $('manageBtn').hidden = state.tab !== 'categorias';
   closeFabMenu();
-  for (const [id, tab] of [['tabOrcamento', 'orcamento'], ['tabCategorias', 'categorias'], ['tabBalanco', 'balanco']]) {
+  for (const [id, tab] of [['tabOrcamento', 'orcamento'], ['tabCategorias', 'categorias'], ['tabBalanco', 'balanco'], ['tabPrevisoes', 'previsoes']]) {
     if (!$(id)) continue;
     if (tab === state.tab) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
@@ -1758,6 +2021,27 @@ function syncCurrentMonth() {
   if (state.month === state.currentMonth) state.month = now;
   state.currentMonth = now;
   render();
+  carryBudgets().then(async (copied) => { if (copied) { await reload(); render(); } }).catch(console.error);
+}
+
+// Orçamento contínuo (só All Features): cada mês começa com o orçamento do mês anterior, do jeito que ele
+// terminou (com as alterações e exclusões). Roda uma vez por mês, quando o mês vira o atual; depois disso,
+// o que eu mudar (até apagar tudo) fica valendo e não é copiado de novo.
+async function carryBudgets() {
+  if (PAIS) return false;
+  const month = state.currentMonth;
+  if (!(await db.markOnce(`budget-carry-${month}`))) return false;
+  if (state.budgets.some((b) => b.month === month)) return false;
+  // O mês anterior já foi aberto como atual: vale o que ele tem (mesmo vazio). Se não foi (app fechado o mês
+  // inteiro, ou antes desta versão), vale o último mês com orçamento.
+  const previous = addMonths(month, -1);
+  const source = (await db.hasMark(`budget-carry-${previous}`))
+    ? previous
+    : state.budgets.map((b) => b.month).filter((m) => m < month).sort().pop();
+  const items = state.budgets.filter((b) => b.month === source && findCat(b.categoryId) && !findCat(b.categoryId).archived);
+  if (!items.length) return false;
+  await db.putBudgets(items.map((b) => ({ ...b, id: budgetId(month, b.categoryId), month })));
+  return true;
 }
 
 function setTab(tab) {
@@ -1766,8 +2050,39 @@ function setTab(tab) {
   scrollTo(0, 0);
 }
 
+// Aba Previsões: arrastar o dedo para a esquerda mostra o próximo mês; para a direita, o anterior.
+// Só vale um arraste mais horizontal que vertical (a rolagem da tela continua normal).
+const SWIPE_MIN = 60;
+function bindForecastSwipe() {
+  let start = null;
+  const view = $('view');
+  view.addEventListener('pointerdown', (e) => {
+    if (state.tab !== 'previsoes' || e.pointerType === 'mouse' || e.target.closest('#monthStrip, input, textarea')) { start = null; return; }
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+  view.addEventListener('pointercancel', () => { start = null; });
+  view.addEventListener('pointerup', (e) => {
+    if (!start || e.pointerId !== start.id || state.tab !== 'previsoes') return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    start = null;
+    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const button = $(dx < 0 ? 'nextMonth' : 'prevMonth');
+    if (!button || button.disabled) return;
+    state.month = addMonths(state.month, dx < 0 ? 1 : -1);
+    state.monthPop = false;
+    render();
+    view.classList.remove('swipe-next', 'swipe-prev');
+    void view.offsetWidth; // reinicia a animação
+    view.classList.add(dx < 0 ? 'swipe-next' : 'swipe-prev');
+  });
+  view.addEventListener('animationend', () => view.classList.remove('swipe-next', 'swipe-prev'));
+}
+
 function bindEvents() {
   $('tabOrcamento').addEventListener('click', () => setTab('orcamento'));
+  $('tabPrevisoes').addEventListener('click', () => setTab('previsoes'));
+  bindForecastSwipe();
   $('tabCategorias').addEventListener('click', () => setTab('categorias'));
   $('tabBalanco').addEventListener('click', () => setTab('balanco'));
   $('fab').addEventListener('click', () => setFabMenu($('fabMenu').hidden));
@@ -1877,11 +2192,14 @@ async function start() {
     // Versão dos pais: só Balanço e Categorias.
     $('tabOrcamento').remove();
     delete VIEWS.orcamento;
+    $('tabPrevisoes').remove();
+    delete VIEWS.previsoes;
     document.documentElement.classList.add('pais');
   }
   try {
     await reload();
     if (await convertIndependents()) await reload();
+    if (await carryBudgets()) await reload();
     render();
     if (QUICK) startVoice();
   } catch (error) {

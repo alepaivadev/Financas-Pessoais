@@ -141,6 +141,12 @@ export async function markOnce(key) {
   return first;
 }
 
+// Lê uma marca gravada por markOnce (sem gravar nada).
+export async function hasMark(key) {
+  const tx = (await open()).transaction('meta');
+  return !!(await promisify(tx.objectStore('meta').get(key)));
+}
+
 // true se o banco foi criado do zero por esta versão do app (instalação nova).
 export async function isFreshInstall() {
   const tx = (await open()).transaction('meta');

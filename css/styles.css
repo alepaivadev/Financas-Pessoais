@@ -200,7 +200,9 @@ dialog {
   border: 1px solid var(--border); border-radius: 16px; padding: 20px;
   background: var(--surface); color: var(--ink);
 }
-dialog.wide { width: min(620px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 32px)); }
+/* Gerenciar categorias: a janela cresce com a lista (poucas categorias = caixinha no meio da tela; muitas = cresce
+   para cima e para baixo, sempre centralizada, e rola por dentro quando passa da tela). */
+dialog.wide { width: min(560px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 48px); margin: auto; overflow-y: auto; }
 dialog[open] { animation: enter .16s ease-out; }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
 dialog form { display: flex; flex-direction: column; gap: 14px; }
@@ -391,17 +393,22 @@ html.quick body > :not(dialog) { display: none !important; }
 /* Painel de gerenciamento */
 #manageBody { margin-top: 14px; }
 .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+#manageBody .panel-actions { justify-content: center; margin-bottom: 14px; } /* botões de nova categoria centralizados */
+#manageBody .panel-actions .btn { min-height: 44px; padding-inline: 18px; font-size: 15px; }
 .note { color: var(--ink-2); font-size: 14px; }
 .manage-row {
-  display: flex; align-items: center; gap: 8px; min-height: 48px;
-  padding-block: 6px; border-top: 1px solid var(--grid);
+  display: flex; align-items: center; gap: 8px; min-height: 60px;
+  padding-block: 8px; border-top: 1px solid var(--grid);
 }
 .manage-row:first-of-type { border-top: 0; }
 .manage-row.child { padding-left: 24px; }
 .manage-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .manage-name { max-width: 100%; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .manage-row { gap: 6px; }
-.manage-row .icon-btn { width: 32px; height: 32px; flex: none; }
+.manage-row .icon-btn { width: 40px; height: 40px; flex: none; }
+.manage-row .icon-btn svg { width: 20px; height: 20px; }
+.manage-row > .cat-icon.small { width: 36px; height: 36px; flex: none; } /* ícone da categoria maior no Gerenciar */
+.manage-name { font-size: 16px; }
 .manage-row .tag { padding: 1px 7px; font-size: 11px; }
 .manage-row.child .manage-name { font-weight: 400; }
 .tag { padding: 1px 8px; border-radius: 99px; background: var(--wash); color: var(--ink-2); font-size: 12px; white-space: nowrap; }
@@ -430,7 +437,7 @@ html.quick body > :not(dialog) { display: none !important; }
   .main { padding: 14px 16px calc(var(--tabbar-h) + 96px + env(safe-area-inset-bottom, 0px)); }
   .fab-wrap, .fab-manage { right: 16px; bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
   .toast { bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom, 0px)); }
-  dialog.wide { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: none; padding: 16px; }
+  dialog.wide { width: calc(100vw - 24px); height: fit-content; max-height: calc(100dvh - 48px); padding: 18px 16px; }
 }
 
 @media (max-width: 420px) {
@@ -441,7 +448,7 @@ html.quick body > :not(dialog) { display: none !important; }
 
 @media (max-width: 350px) {
   .budget-top { grid-template-columns: 28px 1fr 84px; gap: 8px; }
-  .budget-top label, .manage-name { font-size: 14px; }
+  .budget-top label { font-size: 14px; }
   dialog.wide { padding: 12px; }
 }
 
@@ -618,6 +625,8 @@ svg.cat-icon { overflow: visible; }
 .planned-card { padding-block: 8px; }
 .planned-total { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0 10px; border-bottom: 1px solid var(--grid); color: var(--ink-2); }
 .planned-total strong { color: var(--expense); font-size: 17px; font-variant-numeric: tabular-nums; }
+.planned-card.income .planned-total strong { color: var(--income); } /* receitas futuras: total em verde */
+.budget-forecast .planned-desc { white-space: normal; } /* linha Orçamento: categorias e quanto falta gastar, em até duas linhas */
 .planned-list { list-style: none; margin: 0; padding: 0; }
 .planned-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border-top: 1px solid var(--grid); }
 .planned-row:first-child { border-top: 0; }
@@ -635,6 +644,28 @@ svg.cat-icon { overflow: visible; }
 .hero-projected-value { font-size: clamp(20px, 6vw, 26px); font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .hero-projected-label { font-size: 11px; font-weight: 500; text-transform: lowercase; color: var(--ink-2); }
 .hero-projected.negative { color: var(--expense); }
+.hero-projected.positive { color: var(--income); } /* previsto positivo em verde (com a mesma transparência) */
+
+/* Aba Previsões: só o mês em exibição — receitas, despesas e o balanço previsto; arrastar troca o mês */
+.forecast-hint { margin: -4px 0 0; font-size: 12px; text-align: center; color: var(--ink-2); opacity: .7; }
+.forecast-head { align-items: center; }
+.forecast-block-title { margin: 0; font-size: 16px; color: var(--ink); }
+.forecast-empty { margin: 10px 0 4px; text-align: center; }
+.forecast-add { align-self: center; display: block; margin: 10px auto 4px; }
+.forecast-block.income .planned-total strong { color: var(--income); }
+.swipe-next { animation: swipe-in-next .22s ease-out; }
+.swipe-prev { animation: swipe-in-prev .22s ease-out; }
+@keyframes swipe-in-next { from { transform: translateX(28px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes swipe-in-prev { from { transform: translateX(-28px); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .swipe-next, .swipe-prev { animation: none; } }
+.forecast-balance { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.forecast-balance-label { margin: 0; font-size: 13px; color: var(--ink-2); }
+.forecast-balance-value { margin: 0; font-size: clamp(24px, 7vw, 30px); font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.forecast-balance-value.positive { color: var(--income); }
+.forecast-balance-value.negative { color: var(--expense); }
+.forecast-lines { align-self: stretch; margin-top: 6px; border-top: 1px solid var(--grid); padding-top: 6px; }
+.forecast-line { display: flex; justify-content: space-between; padding: 3px 0; font-size: 14px; color: var(--ink-2); }
+.forecast-line-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .until-note { margin: -6px 0 0; font-size: 13px; color: var(--ink-2); }
 .planned-next-title { margin: 4px 0 2px; font-size: 16px; text-align: center; }
 .planned-month + .planned-month { margin-top: 8px; }

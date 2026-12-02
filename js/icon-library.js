@@ -80,7 +80,32 @@ export const PICKER_ICONS = [
   'academia', 'beleza', 'pet', 'roupa', 'educacao', 'lazer', 'assinatura', 'cartao', 'investimento', 'emergencia', 'outros',
 ];
 
-const BY_KEY = new Map(ICON_LIBRARY.map(([key, label, path]) => [key, { key, label, path }]));
+// Ícones das categorias de receita (todas com fundo verde). Ficam fora da grade das despesas.
+const INCOME_LIBRARY = [
+  ['salario', 'Salário', 'M3 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l12-3v3M16 13.5h2'],
+  ['freelance', 'Freelance', 'M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1zM2 18.5h20'],
+  ['vendas', 'Vendas', 'M4 9l1.5-5h13L20 9M4 9h16v1.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5 13v7h14v-7M10 20v-4h4v4'],
+  ['pix', 'Pix', 'M12 3l9 9-9 9-9-9zM8.5 12l3.5-3.5 3.5 3.5-3.5 3.5z'],
+  ['rendimentos', 'Rendimentos', 'M12 4c3.9 0 7 1.3 7 3s-3.1 3-7 3-7-1.3-7-3 3.1-3 7-3zM5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5'],
+  ['aluguel-recebido', 'Aluguel recebido', 'M3 11l9-7 9 7M5 9.5V20h14V9.5M12 10.5v7M14 12h-3a1.2 1.2 0 0 0 0 2.4h2a1.2 1.2 0 0 1 0 2.4h-3'],
+  ['reembolso', 'Reembolso', 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v8M14 9.5h-3a1.2 1.2 0 0 0 0 2.4h2a1.2 1.2 0 0 1 0 2.4h-3'],
+  ['bonus', 'Bônus', 'M8 4h8v5a4 4 0 0 1-8 0zM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M9.5 20h5M10.5 17h3v3h-3z'],
+  ['presente-recebido', 'Presente', 'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C10 4 7 4 7 6s3 2 5 2c2 0 5 0 5-2s-3-2-5 2'],
+  ['familia-receita', 'Família', 'M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6.5 20a5.5 5.5 0 0 1 11 0M5 7.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM19 7.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM1.5 20a3.6 3.6 0 0 1 5.3-3.2M22.5 20a3.6 3.6 0 0 0-5.3-3.2'],
+  // A moeda de sempre das receitas (icons/receita.svg), agora também para escolher.
+  ['moeda', 'Receita (moeda)', 'M12 1.1a10.9 10.9 0 1 0 0 21.8a10.9 10.9 0 1 0 0-21.8zM15.74 7.65C15.26 6.29 13.84 5.47 12 5.47C9.89 5.47 8.39 6.56 8.39 8.26C8.39 10.1 10.1 10.71 12 11.25C13.97 11.8 15.74 12.48 15.74 14.38C15.74 16.15 14.11 17.17 12 17.17C10.03 17.17 8.53 16.28 8.19 14.86M12 3.47V5.47M12 17.17V19.21'],
+  ['mesada', 'Mesada / ajuda', 'M2.5 14H6l3 2h4a1.5 1.5 0 0 1 0 3H9.5M13.5 17.5l5-2.4a1.5 1.5 0 0 1 1.6 2.5L13.5 21H6M15 3.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+];
+
+// Grade do cadastro de categoria de receita (inclui alguns da biblioteca geral).
+export const INCOME_ICONS = [
+  'salario', 'trabalho', 'freelance', 'vendas', 'pix', 'dinheiro', 'investimento', 'rendimentos',
+  'aluguel-recebido', 'reembolso', 'bonus', 'presente-recebido', 'mesada', 'familia-receita', 'moeda', 'outros',
+];
+export const INCOME_COLOR = '#16A34A';
+export const DEFAULT_INCOME_ICON = 'salario';
+
+const BY_KEY = new Map([...ICON_LIBRARY, ...INCOME_LIBRARY].map(([key, label, path]) => [key, { key, label, path }]));
 export const iconInfo = (key) => BY_KEY.get(key) ?? null;
 export const DEFAULT_ICON = 'outros';
 
