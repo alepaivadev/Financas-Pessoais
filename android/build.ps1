@@ -1,6 +1,7 @@
 # Gera o APK sem Gradle, usando as ferramentas do Android SDK e o JDK do Android Studio.
 # Uso: powershell -ExecutionPolicy Bypass -File android\build.ps1 [-Debuggable]
-param([switch]$Debuggable)
+#      -Signing <pasta>: usa outra pasta de chave (ex.: para testar o build sem criar uma chave no projeto)
+param([switch]$Debuggable, [string]$Signing)
 
 $ErrorActionPreference = 'Stop'
 
@@ -9,11 +10,21 @@ $repo = Split-Path -Parent $here
 $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 $tools = Get-ChildItem "$sdk\build-tools" | Sort-Object { [version]$_.Name } | Select-Object -Last 1 -ExpandProperty FullName
 $androidJar = Get-ChildItem "$sdk\platforms\*\android.jar" | Select-Object -Last 1 -ExpandProperty FullName
-$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+# JDK: o do Android Studio, se houver; senão o JAVA_HOME da máquina ou um JDK instalado (ex.: Microsoft OpenJDK 17).
+$javaHome = @(
+  'C:\Program Files\Android\Android Studio\jbr'
+  $env:JAVA_HOME
+  (Get-ChildItem 'C:\Program Files\Microsoft\jdk-*', 'C:\Program Files\Eclipse Adoptium\jdk-*', 'C:\Program Files\Java\jdk-*' -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name | Select-Object -Last 1 -ExpandProperty FullName)
+) | Where-Object { $_ -and (Test-Path "$_\bin\javac.exe") } | Select-Object -First 1
+if (-not $javaHome) { throw 'JDK não encontrado: instale o Android Studio ou um JDK 17 (winget install Microsoft.OpenJDK.17).' }
+$env:JAVA_HOME = $javaHome
 $jdk = "$env:JAVA_HOME\bin"
 
 $build = "$here\build"
-$signing = "$here\signing"
+# aapt2 e zipalign não abrem caminhos com acento (ex.: Documents\Finanças): nesse caso o build vai para uma pasta temporária.
+if ($here -match '[^\x00-\x7F]') { $build = "$([IO.Path]::GetTempPath())financas-apk-build" }
+$signing = if ($Signing) { $Signing } else { "$here\signing" }
 $output = "$repo\Financas.apk"
 
 function Run([string]$exe, [string[]]$arguments) {
@@ -31,6 +42,7 @@ foreach ($item in 'index.html', 'css', 'js', 'icons') {
   Copy-Item "$repo\$item" "$build\assets\www\" -Recurse
 }
 Copy-Item "$repo\icons\icon-512.png" "$build\res-extra\drawable-nodpi\ic_launcher.png"
+Copy-Item "$here\res" "$build\res" -Recurse
 
 # A chave identifica o app: sem ela, novas versões não instalam por cima da atual.
 if (-not (Test-Path "$signing\financas.keystore")) {
@@ -43,7 +55,7 @@ if (-not (Test-Path "$signing\financas.keystore")) {
 }
 
 # Recursos e manifesto.
-Run "$tools\aapt2.exe" @('compile', '--dir', "$here\res", '-o', "$build\res.zip")
+Run "$tools\aapt2.exe" @('compile', '--dir', "$build\res", '-o', "$build\res.zip")
 Run "$tools\aapt2.exe" @('compile', '--dir', "$build\res-extra", '-o', "$build\res-extra.zip")
 $manifest = "$build\AndroidManifest.xml"
 $xml = [IO.File]::ReadAllText("$here\AndroidManifest.xml")

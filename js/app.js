@@ -651,17 +651,32 @@ function payChoice(p, onPaid) {
   h('span', { class: 'pay-value' }, fmtMoney(p.amountCents)));
 }
 
-// Caixinha no topo do formulário de despesa nova: despesas futuras deste mês (e as atrasadas).
+// Botão no topo do formulário de despesa nova: agrupa as despesas futuras deste mês (e as atrasadas).
+// Começa fechado, para não alongar a tela; a setinha abre a lista para baixo, e tocar numa delas já lança.
 function renderTxPayBox(show) {
   const due = show ? duePlanned() : [];
   $('txPayBox').hidden = !due.length;
   if (!due.length) { $('txPayBox').replaceChildren(); return; }
-  $('txPayBox').replaceChildren(
-    h('p', { class: 'pay-box-title' }, 'Pagando uma despesa futura? Toque para lançar'),
-    h('div', { class: 'pay-list' }, due.map((p) => payChoice(p, (paid) => {
+  const list = h('div', { class: 'pay-list', id: 'txPayList', hidden: true },
+    h('p', { class: 'pay-box-title' }, 'Toque numa delas para lançar como paga'),
+    ...due.map((p) => payChoice(p, (paid) => {
       quickMessage = `Despesa paga: ${fmtMoney(paid.amountCents)}`;
       $('txDialog').close();
-    }))));
+    })));
+  const total = due.reduce((sum, p) => sum + p.amountCents, 0);
+  const button = h('button', {
+    type: 'button', class: 'cat-select pay-toggle', 'aria-expanded': 'false', 'aria-controls': 'txPayList',
+    onClick: () => {
+      const open = list.hidden;
+      list.hidden = !open;
+      button.classList.toggle('open', open);
+      button.setAttribute('aria-expanded', String(open));
+    },
+  },
+  h('span', { class: 'cat-select-text' }, 'Despesas futuras'),
+  h('span', { class: 'pay-toggle-count' }, `${due.length} · ${fmtMoney(total)}`),
+  icon('chevron', 'cat-select-arrow'));
+  $('txPayBox').replaceChildren(button, list);
 }
 
 function renderPayDialog(filterCat) {
@@ -1781,30 +1796,107 @@ function plannedRow(p, editable, canPay = editable) {
     const icat = findCat(p.categoryId);
     const name = icat?.name ?? (p.description || 'Receita');
     const meta = [p.date ? `Dia ${shortDate(p.date)}` : '', icat ? p.description : '', p.parts ? `${p.part}/${p.parts}` : ''].filter(Boolean).join(' · ');
-    return h('li', { class: 'planned-row income', 'data-planned': p.id },
+    return plannedTapRow(h('li', { class: 'planned-row income', 'data-planned': p.id },
       (icat ? categoryIcon(icat.id, 'cat-icon small') : null) ?? h('span', { class: 'badge-icon income small', 'aria-hidden': 'true' }, icon('up')),
       h('span', { class: 'planned-text' },
         h('span', { class: 'planned-cat' }, name),
         meta ? h('span', { class: 'planned-desc' }, meta) : null),
-      h('span', { class: 'planned-value' }, fmtMoney(p.amountCents)),
-      editable
-        ? h('span', { class: 'planned-actions' },
-          canPay ? h('button', { class: 'icon-btn pay', type: 'button', 'aria-label': `Recebi ${name}: lançar como receita`, title: 'Recebi: lançar como receita', onClick: () => receivePlanned(p) }, icon('check')) : null,
-          h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Editar receita futura ${name}`, onClick: () => openTxForm('plannedIncome', p) }, icon('edit')))
-        : null);
+      h('span', { class: 'planned-value' }, fmtMoney(p.amountCents))), p, editable, canPay, name);
   }
   const cat = findCat(p.categoryId);
-  return h('li', { class: 'planned-row', 'data-planned': p.id },
+  return plannedTapRow(h('li', { class: 'planned-row', 'data-planned': p.id },
     categoryIcon(p.categoryId, 'cat-icon small') ?? h('span', { class: 'cat-icon small placeholder', 'aria-hidden': 'true' }),
     h('span', { class: 'planned-text' },
       h('span', { class: 'planned-cat' }, cat?.name ?? 'Sem categoria'),
       p.description || p.parts || p.date ? h('span', { class: 'planned-desc' }, [p.date ? `Dia ${shortDate(p.date)}` : '', p.description, p.parts ? `${p.part}/${p.parts}` : ''].filter(Boolean).join(' · ')) : null),
-    h('span', { class: 'planned-value' }, fmtMoney(p.amountCents)),
+    h('span', { class: 'planned-value' }, fmtMoney(p.amountCents))), p, editable, canPay, cat?.name ?? 'Despesa futura');
+}
+
+// A linha da previsão não tem botões: tocar nela abre o card ampliado com os detalhes, "Paguei"/"Recebi" e "Editar".
+function plannedTapRow(row, p, editable, canPay, name) {
+  row.classList.add('tappable');
+  row.tabIndex = 0;
+  row.setAttribute('role', 'button');
+  row.setAttribute('aria-label', `${name}, ${fmtMoney(p.amountCents)}: ver detalhes`);
+  const open = () => openPlannedZoom(p, row, editable, canPay);
+  row.addEventListener('click', open);
+  row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  return row;
+}
+
+// Card ampliado: "salta" da linha para o meio da tela, como se chegasse mais perto.
+let zoomRow = null;
+const ZOOM_MS = 260;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function zoomTransform(from, to) {
+  const dx = (from.left + from.width / 2) - (to.left + to.width / 2);
+  const dy = (from.top + from.height / 2) - (to.top + to.height / 2);
+  return `translate(${dx}px, ${dy}px) scale(${from.width / to.width})`;
+}
+
+function openPlannedZoom(p, row, editable, canPay) {
+  const income = p.type === 'income';
+  const cat = findCat(p.categoryId);
+  const parent = findCat(cat?.parentId);
+  const name = cat?.name ?? (income ? (p.description || 'Receita') : 'Sem categoria');
+  const iconEl = (cat ? categoryIcon(cat.id, 'cat-icon') : null)
+    ?? (income ? h('span', { class: 'badge-icon income', 'aria-hidden': 'true' }, icon('up')) : h('span', { class: 'cat-icon placeholder', 'aria-hidden': 'true' }));
+  const info = (label, value) => (value ? h('div', { class: 'zoom-info' }, h('dt', {}, label), h('dd', {}, value)) : null);
+  const created = p.createdAt ? fmtDate(new Date(p.createdAt).toISOString().slice(0, 10)) : '';
+  const act = (fn) => () => { closePlannedZoom(true); fn(); };
+  const dialog = $('plannedDialog');
+  dialog.classList.toggle('income', income);
+  dialog.replaceChildren(
+    h('button', { type: 'button', class: 'icon-btn zoom-close', 'aria-label': 'Fechar', onClick: () => closePlannedZoom() }, '×'),
+    h('div', { class: 'zoom-head' },
+      iconEl,
+      h('p', { class: 'zoom-kind' }, income ? 'Receita futura' : 'Despesa futura'),
+      h('h2', { class: 'zoom-name', id: 'plannedZoomTitle' }, name),
+      parent ? h('p', { class: 'zoom-parent' }, parent.name) : null,
+      h('p', { class: `zoom-value ${income ? 'income' : 'expense'}` }, fmtMoney(p.amountCents))),
+    h('dl', { class: 'zoom-infos' },
+      p.date ? info('Data', fmtDate(p.date)) : info('Mês', monthLabel(p.month)),
+      info('Detalhes', (cat || !income) ? p.description : ''),
+      p.parts ? info('Parcela', `${p.part} de ${p.parts}`) : null,
+      info('Cadastrada em', created)),
     editable
-      ? h('span', { class: 'planned-actions' },
-        canPay ? h('button', { class: 'icon-btn pay', type: 'button', 'aria-label': `Paguei ${cat?.name ?? ''}: lançar como despesa`, title: 'Paguei: lançar como despesa', onClick: () => payPlanned(p) }, icon('check')) : null,
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Editar despesa futura de ${cat?.name ?? ''}`, onClick: () => openTxForm('planned', p) }, icon('edit')))
-      : null);
+      ? h('div', { class: 'zoom-actions' },
+        h('button', { class: 'btn zoom-btn', type: 'button', onClick: act(() => openTxForm(income ? 'plannedIncome' : 'planned', p)) },
+          icon('edit'), h('span', {}, 'Editar')),
+        canPay
+          ? h('button', { class: `btn zoom-btn ${income ? 'income' : 'primary'}`, type: 'button', onClick: act(() => (income ? receivePlanned(p) : payPlanned(p))) },
+            icon('check'), h('span', {}, income ? 'Recebi' : 'Paguei'))
+          : null)
+      : h('p', { class: 'note zoom-note' }, 'Mês encerrado: só para consulta.'));
+  zoomRow?.classList.remove('zoomed');
+  zoomRow = row;
+  const from = row.getBoundingClientRect();
+  dialog.getAnimations().forEach((a) => a.cancel());
+  if (!dialog.open) dialog.showModal();
+  row.classList.add('zoomed');
+  if (reduceMotion()) return;
+  dialog.animate([
+    { transform: zoomTransform(from, dialog.getBoundingClientRect()), opacity: 0.4 },
+    { transform: 'none', opacity: 1 },
+  ], { duration: ZOOM_MS, easing: 'cubic-bezier(.2, .9, .25, 1.05)' });
+}
+
+// Fecha "voltando" para a linha. immediate: sem animação (ao abrir o formulário ou lançar).
+function closePlannedZoom(immediate = false) {
+  const dialog = $('plannedDialog');
+  if (!dialog.open) return;
+  const row = zoomRow;
+  const finish = () => { if (dialog.open) dialog.close(); row?.classList.remove('zoomed'); zoomRow = null; };
+  dialog.getAnimations().forEach((a) => a.cancel()); // se ainda estava abrindo
+  if (immediate || reduceMotion() || !row?.isConnected) { finish(); return; }
+  const anim = dialog.animate([
+    { transform: 'none', opacity: 1 },
+    { transform: zoomTransform(row.getBoundingClientRect(), dialog.getBoundingClientRect()), opacity: 0 },
+  ], { duration: ZOOM_MS * 0.8, easing: 'cubic-bezier(.4, 0, .6, 1)', fill: 'forwards' });
+  // Fecha mesmo se a animação não terminar (aba em segundo plano, por exemplo).
+  const timer = setTimeout(finish, ZOOM_MS + 150);
+  anim.onfinish = () => { clearTimeout(timer); finish(); anim.cancel(); };
 }
 
 // Linha única "Orçamento" nas despesas futuras: soma de todos os orçamentos do mês. Tocar leva à aba Orçamento.
@@ -2136,6 +2228,14 @@ function bindEvents() {
   $('cmpClose').addEventListener('click', () => $('cmpDialog').close());
   $('cmpDialog').addEventListener('click', (e) => { if (e.target === $('cmpDialog')) $('cmpDialog').close(); });
   $('cmpDialog').addEventListener('close', hideTooltip);
+  // Card ampliado da previsão: Esc, voltar e toque fora fecham com a animação de volta para a linha.
+  $('plannedDialog').addEventListener('cancel', (e) => { e.preventDefault(); closePlannedZoom(); });
+  $('plannedDialog').addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    if (e.target === e.currentTarget && outside) closePlannedZoom();
+  });
+  $('plannedDialog').addEventListener('close', () => { zoomRow?.classList.remove('zoomed'); zoomRow = null; });
   $('subDialog').addEventListener('click', (e) => { if (e.target === $('subDialog')) $('subDialog').close(); });
   $('manageBtn').addEventListener('click', () => { $('manageDialog').showModal(); renderManage(); });
   $('manageClose').addEventListener('click', () => $('manageDialog').close());

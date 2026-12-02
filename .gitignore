@@ -11,3 +11,7 @@ android/build/
 .idea/
 *.iml
 Claude outputs/
+
+# Dados reais e configurações locais: nunca vão para o repositório
+dados-locais/
+.claude/
