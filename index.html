@@ -22,10 +22,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18v11H3zM3 8l3-4h12l3 4M16 13.5h2"/></svg>
         <span>Balanço</span>
       </button>
-      <button type="button" id="tabCategorias">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.500 9H15z"/></svg>
-        <span>Categorias</span>
-      </button>
       <button type="button" id="tabOrcamento">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.500"/><path d="M12 12v.01"/></svg>
         <span>Orçamento</span>
@@ -44,6 +40,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>
           <span>Fazer backup</span>
         </button>
+        <button type="button" role="menuitem" id="restoreBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 19h14"/></svg>
+          <span>Restaurar backup</span>
+        </button>
+        <input type="file" id="restoreFile" accept="application/json,.json" hidden>
       </div>
     </div>
   </header>

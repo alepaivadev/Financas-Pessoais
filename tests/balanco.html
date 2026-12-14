@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Teste do Balanço com as categorias</title>
+  <style>iframe { width: 420px; height: 800px; border: 0; }</style>
+</head>
+<body>
+  <pre id="result">rodando</pre>
+  <iframe id="app"></iframe>
+  <script type="module">
+    // Atenção: apaga os dados do endereço em que roda. Use um perfil vazio do navegador.
+    import { appDriver, deleteDatabase, makeReporter, wait } from './helpers.js';
+    import { replaceAll, loadAll } from '../js/db.js';
+
+    window.fakeNow = new Date(2026, 11, 10, 12, 0).getTime();
+    const clock = `<script>
+      const RealDate = Date;
+      window.Date = class extends RealDate {
+        constructor(...args) { if (args.length) super(...args); else super(parent.fakeNow); }
+        static now() { return parent.fakeNow; }
+      };
+    <\/script>`;
+
+    const frame = document.getElementById('app');
+    const { check, finish } = makeReporter();
+    const { $, doc, text, ready } = appDriver(frame);
+    const money = (el) => (typeof el === 'string' ? text(el) : el?.textContent ?? '').replace(/\s/g, ' ');
+
+    const cat = (id, name, kind, parentId, order, extra = {}) => ({ id, name, kind, parentId, order, archived: false, createdAt: '2026-11-01T00:00:00Z', ...extra });
+    const categories = [
+      cat('fixas', 'Despesas fixas', 'main', null, 0), cat('aluguel', 'Aluguel', 'sub', 'fixas', 1),
+      cat('var', 'Despesas variáveis', 'main', null, 2), cat('mercado', 'Mercado', 'sub', 'var', 3),
+      cat('emerg', 'Emergência', 'independent', null, 4),
+      cat('sal', 'Salário', 'income', null, 5), cat('ajuda', 'Ajuda familiar', 'income', null, 6),
+    ];
+    let n = 0;
+    const tx = (type, cents, date, categoryId, description = '') => ({ id: `t${++n}`, type, amountCents: cents, date, categoryId, description, createdAt: `${date}T10:00:00Z` });
+    const backup = {
+      app: 'financas-pessoais', formato: 1,
+      transactions: [
+        tx('income', 300000, '2026-12-05', 'sal', 'Empresa'), tx('income', 20000, '2026-12-06', 'ajuda', 'Pix da avó'),
+        tx('expense', 120000, '2026-12-05', 'aluguel'), tx('expense', 35000, '2026-12-08', 'mercado'), tx('expense', 8000, '2026-12-09', 'emerg'),
+        tx('income', 280000, '2026-11-05', 'sal'), tx('expense', 150000, '2026-11-10', 'aluguel'),
+      ],
+      categories,
+      budgets: [{ id: '2026-12:mercado', month: '2026-12', categoryId: 'mercado', cents: 60000 }],
+      planned: [{ id: 'p1', month: '2026-12', categoryId: 'aluguel', amountCents: 10000, description: '', createdAt: 1 }],
+    };
+
+    async function run() {
+      await deleteDatabase();
+      const html = await (await fetch('../index.html')).text();
+      frame.srcdoc = html.replace('<head>', `<head><base href="${new URL('..', location)}">${clock}`);
+      await wait(300);
+      await ready();
+
+      // Restaurar backup: arquivo errado é recusado; o certo pede confirmação e troca os dados.
+      const choose = async (content) => {
+        const dt = new frame.contentWindow.DataTransfer();
+        dt.items.add(new frame.contentWindow.File([content], 'financas-backup.json', { type: 'application/json' }));
+        $('restoreFile').files = dt.files;
+        $('restoreFile').dispatchEvent(new frame.contentWindow.Event('change'));
+        await wait(300);
+      };
+      $('appMenuBtn').click();
+      check([...$('appMenu').querySelectorAll('button')].map((b) => b.textContent.trim()).join() === 'Fazer backup,Restaurar backup', 'menu com Fazer backup e Restaurar backup');
+      $('appMenuBtn').click();
+      await choose('{"app":"outro"}');
+      check(!$('confirmDialog').open && text('toast').includes('não é um backup'), 'arquivo que não é backup é recusado');
+      await choose(JSON.stringify(backup));
+      check($('confirmDialog').open && text('confirmTitle') === 'Restaurar backup?' && text('confirmBody').includes('7 movimentações') && text('confirmBody').includes('substituído'), 'pede confirmação com o resumo do arquivo');
+      $('confirmOk').click();
+      await wait(100);
+      // No navegador de teste o evento close às vezes não chega sozinho.
+      $('confirmDialog').dispatchEvent(new frame.contentWindow.Event('close'));
+      await wait(500);
+      const saved = await loadAll();
+      check(saved.transactions.length === 7 && saved.categories.length === 7 && saved.planned.length === 1, 'restaurar grava tudo o que veio no arquivo');
+
+      // Três abas: as categorias ficam dentro do Balanço.
+      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabOrcamento,tabPrevisoes', 'três abas, sem Categorias');
+      const view = $('view');
+      const order = [...view.children].map((c) => c.id || c.className.split(' ').find((x) => ['month-bar', 'cat-switch', 'tiles', 'hero'].includes(x)) || c.className);
+      const idx = (key) => order.findIndex((o) => o.includes(key));
+      check(idx('balanceCard') >= 0 && idx('balanceCard') < idx('cat-switch') && idx('cat-switch') < idx('hero') && idx('hero') < idx('tiles') && idx('tiles') < idx('history'), 'ordem: rosca do balanço, botões, saldo, receitas/despesas, histórico');
+
+      // Rosca do balanço: receitas e despesas do mês, com o balanço no centro.
+      const center = doc().querySelector('#balanceCard .donut-center');
+      check(money(center).includes('Balanço do mês') && money(center).includes('R$ 1.570,00'), 'centro com o balanço do mês (3.200,00 − 1.630,00)');
+      check(doc().querySelectorAll('#balanceCard .segment').length === 2 && text('balanceLegend').includes('Receitas') && text('balanceLegend').includes('Despesas'), 'rosca com receitas e despesas');
+      // Saldo à parte, contínuo (novembro sobrou 1.300,00).
+      check(money('balance').includes('R$ 2.870,00'), 'Saldo do mês continua contínuo, à parte do balanço');
+      check(money('tile-income').includes('3.200,00') && money('tile-expense').includes('1.630,00'), 'caixinhas de receitas e despesas do mês');
+      check(doc().querySelectorAll('#history .tx-list li').length === 5, 'histórico do mês');
+      check(!$('catPanel') && $('manageBtn').hidden, 'categorias começam fechadas, sem o lápis');
+
+      // A setinha do Balanço muda o balanço e as caixinhas, mas o Saldo continua sendo do mês.
+      $('balPopBtn').click();
+      await wait(100);
+      $('balPop').querySelector('[data-value="today"]').click();
+      await wait(150);
+      check(doc().querySelector('.hero .hero-label').textContent === 'Saldo do mês' && money('balance').includes('R$ 2.870,00'), 'em Hoje o Saldo continua do mês, com o mesmo valor');
+      check(money(doc().querySelector('#balanceCard .donut-center')).includes('Balanço de hoje') && money('tile-expense').includes('Despesas de hoje'), 'em Hoje o balanço e as caixinhas são de hoje');
+      $('balPopBtn').click();
+      await wait(100);
+      $('balPop').querySelector('[data-value="month"]').click();
+      await wait(150);
+
+      // Botão Despesas: abre as categorias de despesa, como a antiga aba Categorias.
+      $('catViewExpense').click();
+      await wait(150);
+      const panel = $('catPanel');
+      check(!!panel && money(panel.querySelector('.donut-center')).includes('R$ 1.630,00'), 'Despesas abre o gráfico só das despesas');
+      check(['fixas', 'var', 'emerg'].every((id) => panel.querySelector(`[data-category="${id}"]`)), 'cards das categorias de despesa');
+      check(panel.querySelector('[data-category="var"]').textContent.includes('58%'), 'card mostra o orçamento (Mercado 58%)');
+      check(!$('manageBtn').hidden, 'lápis do Gerenciar aparece');
+      const after = [...view.children].indexOf(panel);
+      check(after === [...view.children].indexOf(doc().querySelector('.cat-switch')) + 1, 'categorias abrem logo abaixo dos botões');
+
+      // Receitas troca; tocar de novo fecha.
+      $('catViewIncome').click();
+      await wait(150);
+      check(!!$('catPanel')?.querySelector('[data-income-category="sal"]') && !$('catPanel').querySelector('[data-category]'), 'Receitas mostra as categorias de receita');
+      $('catViewIncome').click();
+      await wait(150);
+      check(!$('catPanel') && $('manageBtn').hidden && $('catViewIncome').getAttribute('aria-selected') === 'false', 'tocar de novo fecha as categorias');
+
+      finish();
+    }
+    run().catch((e) => { document.getElementById('result').textContent = `ERRO ${e.stack}`; });
+  </script>
+</body>
+</html>

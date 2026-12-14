@@ -347,6 +347,10 @@ dialog form { display: flex; flex-direction: column; gap: 14px; }
 .sub-tx-desc.none { color: var(--muted); font-style: italic; }
 .sub-tx-date { font-size: 12px; color: var(--ink-2); }
 .sub-tx-value { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--expense); }
+/* Card da categoria de receita aberto: linhas com margem dos dois lados e valor em verde. */
+.income-txs { padding: 2px 16px 8px; border-top: 1px solid var(--grid); }
+.income-txs .sub-tx { padding: 9px 0; }
+.income-txs .sub-tx-value { color: var(--income); }
 .sub-empty { margin: 0; padding: 8px 0; font-size: 14px; color: var(--muted); }
 .sub-row span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -732,6 +736,7 @@ dialog.planned-zoom::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter:
 .pay-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pay-meta { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pay-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--expense); }
+.pay-choice.income .pay-value { color: var(--income); } /* receitas futuras: valor em verde */
 #payBody { min-height: 0; overflow-y: auto; }
 
 /* Orçamento comprometido com despesas futuras (aba Categorias) */
@@ -810,3 +815,11 @@ html, body, dialog, #cmpBody, #subBody, #payBody, #manageBody, #histBody, #typeB
 .budget-add[aria-expanded="true"] { background: var(--wash); }
 .budget-pick { width: 100%; margin-top: 8px; }
 .budget-empty { margin: 12px 0; text-align: center; }
+
+/* Balanço com a rosca de receitas e despesas e as categorias embaixo dos botões. */
+.balance-donut .donut-center strong { color: var(--income); }
+.balance-donut.negative .donut-center strong { color: var(--expense); }
+#balanceLegend { display: flex; justify-content: center; gap: 18px; }
+.cat-panel { display: flex; flex-direction: column; gap: 16px; animation: enter .16s ease-out; }
+/* O lápis do Gerenciar fica ao lado do botão +, que também está no Balanço. */
+.fab-manage { transform: translateX(-68px); }

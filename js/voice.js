@@ -190,6 +190,9 @@ function cleanDescription(original, n) {
 // "Pagar despesa futura": abre a lista das despesas futuras para escolher qual está sendo paga.
 const PAY_PLANNED = /(?<![a-z])(pagar|paguei|pago|pagando|quitar|quitei|dar baixa n?a?|baixar)( a| uma| na| numa)? (despesas? futuras?|contas? futuras?|despesas? prevista?s?|contas? a pagar)(?![a-z])/;
 
+// "Recebi uma receita futura": abre a lista das receitas futuras para escolher qual foi recebida.
+const RECEIVE_PLANNED = /(?<![a-z])(receber|recebi|recebido|recebida|recebendo|dar baixa n?a?|baixar|lancar|lancei)( a| uma| na| numa| minha| o| um)? (receitas? futuras?|receitas? previstas?|entradas? futuras?|entradas? previstas?|contas? a receber|valor(es)? a receber)(?![a-z])/;
+
 // Despesa futura pela voz: "despesa futura de 57,60 por mês até fevereiro em gastos pessoais".
 const PLANNED = /(?<![a-z])(despesas? futuras?|gastos? futuros?|contas? futuras?|futuras?|futuros?|a pagar|vou pagar|agendad[ao]s?|previst[ao]s?)(?![a-z])/g;
 const MONTHLY = /(?<![a-z])(por mes|todo mes|todos os meses|ao mes|mensal|mensalmente|cada mes)(?![a-z])/g;
@@ -277,21 +280,38 @@ function readPlanned(n, month, today) {
 // cats: categorias em que uma despesa pode entrar (subcategorias e independentes, sem arquivadas).
 // mains: categorias principais, cada uma com suas subcategorias em .subs (para "... em despesas fixas internet").
 // month: mês atual ('2026-11'), usado para "até fevereiro" e "por 3 meses".
-// planned: false desliga despesas futuras e "pagar despesa futura" (versão dos pais).
-export function parseVoice(spoken, cats, mains = [], { month = monthNow(), today = dateNow(), planned = true } = {}) {
+// planned: false desliga despesas futuras, "pagar despesa futura" e "recebi uma receita futura" (versão dos pais).
+// incomeCats: categorias de receita (para a receita por voz e para filtrar o "recebi uma receita futura").
+export function parseVoice(spoken, cats, mains = [], { month = monthNow(), today = dateNow(), planned = true, incomeCats = [] } = {}) {
   const original = fixPix(String(spoken ?? '').replace(/\s+/g, ' ').trim());
   let n = norm(original);
+  if (planned && RECEIVE_PLANNED.test(n)) {
+    // Categoria de receita citada ("recebi a receita futura do salário") só filtra a lista.
+    const found = incomeCats.length ? findCategory(n, incomeCats) ?? findCategory(n, incomeCats, partialPhraser(incomeCats)) : null;
+    return { type: 'receivePlanned', categoryId: found?.cat.id ?? null, heard: original };
+  }
   if (planned && PAY_PLANNED.test(n)) {
     // Categoria citada ("pagar despesa futura de gastos pessoais") só filtra a lista.
     const found = findCategory(n, cats) ?? findCategory(n, cats, partialPhraser(cats));
     return { type: 'payPlanned', categoryId: found?.cat.id ?? null, heard: original };
   }
-  const isIncome = INCOME.test(n);
+  let isIncome = INCOME.test(n);
+  // Categoria de receita citada ("200 em ajuda familiar, pix da mãe"). Mesmo sem "receita" ou "recebi",
+  // ela já faz a frase virar receita, a não ser que a frase cite melhor uma categoria de despesa.
+  const incomeFound = incomeCats.length ? findCategory(n, incomeCats) ?? findCategory(n, incomeCats, partialPhraser(incomeCats)) : null;
+  if (!isIncome && incomeFound) {
+    const expenseFound = findCategory(n, cats) ?? findCategory(n, cats, partialPhraser(cats)) ?? findCategory(n, mains);
+    if (!expenseFound || incomeFound.len > expenseFound.len) isIncome = true;
+  }
   let plan = { planned: false, untilMonth: null, dates: [] };
   if (!isIncome && planned) ({ n, ...plan } = readPlanned(n, month, today));
   const type = isIncome ? 'income' : 'expense';
 
   let categoryId = null;
+  if (type === 'income' && incomeFound) {
+    categoryId = incomeFound.cat.id;
+    if (!incomeFound.keep) n = blank(n, incomeFound.start, incomeFound.end);
+  }
   if (type === 'expense') {
     let found = findCategory(n, cats) ?? findCategory(n, cats, partialPhraser(cats));
     if (!found) {

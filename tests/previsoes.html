@@ -29,6 +29,14 @@
     const { $, doc, text, ready, fill } = appDriver(frame);
     const money = (id) => (typeof id === 'string' ? text(id) : id.textContent).replace(/\s/g, ' ');
     const submit = async () => { $('txForm').requestSubmit(); await wait(300); };
+    // Desde c13612d a linha da previsão não tem botões: tocar nela abre o card ampliado.
+    const zoomAction = async (rowSel, label) => {
+      doc().querySelector(rowSel).click();
+      await wait(80);
+      const btn = [...$('plannedDialog').querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+      if (btn) { btn.click(); await wait(300); }
+      return !!btn;
+    };
     // Arrastar o dedo na aba Previsões (dx < 0: para a esquerda).
     const swipe = async (dx, dy = 0) => {
       const W = frame.contentWindow;
@@ -49,7 +57,7 @@
       doc().dispatchEvent(new frame.contentWindow.Event('visibilitychange'));
       await wait(300);
 
-      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabCategorias,tabOrcamento,tabPrevisoes', 'quatro abas: Balanço, Categorias, Orçamento, Previsões');
+      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabOrcamento,tabPrevisoes', 'três abas: Balanço (com as categorias), Orçamento, Previsões');
 
       $('tabOrcamento').click();
       await wait(100);
@@ -94,13 +102,58 @@
       check(money('balanceProjected').includes('1.400,00'), 'previsto soma as receitas futuras e desconta as despesas futuras');
       check($('balanceProjected').classList.contains('positive') && getComputedStyle($('balanceProjected')).opacity === '0.42', 'previsto positivo fica verde, com a mesma transparência');
       check(money('tile-income').includes('0,00'), 'receita futura não conta como receita antes de receber');
+      // A setinha muda Receitas e Despesas, mas o Saldo (e o previsto) continuam sendo do mês.
+      $('balPopBtn').click();
+      await wait(100);
+      $('balPop').querySelector('[data-value="today"]').click();
+      await wait(150);
+      check(doc().querySelector('.hero .hero-label').textContent === 'Saldo do mês' && money('balanceProjected').includes('1.400,00') && text('tile-income').includes('Receitas de hoje'), 'em Hoje o Saldo continua do mês e só as caixinhas mudam');
+      $('balPopBtn').click();
+      await wait(100);
+      $('balPop').querySelector('[data-value="month"]').click();
+      await wait(150);
+
+      // Receita nova: caixinha "Receitas futuras" (fechada), igual à das despesas futuras na despesa nova.
+      $('fab').click();
+      $('addIncome').click();
+      const box = $('txPayBox');
+      const toggle = box.querySelector('.pay-toggle');
+      check(!box.hidden && !!toggle && toggle.textContent.includes('Receitas futuras') && money(toggle).includes('1 · R$ 1.500,00'), 'receita nova mostra a caixinha Receitas futuras com quantidade e total');
+      check($('txPayList').hidden, 'a caixinha começa fechada');
+      toggle.click();
+      check(!$('txPayList').hidden && text('txPayList').includes('Salário') && !text('txPayList').includes('Uber'), 'abrir lista só as receitas futuras do mês');
+      $('txDialog').close();
+      $('fab').click();
+      $('addExpense').click();
+      check($('txPayBox').querySelector('.pay-toggle')?.textContent.includes('Despesas futuras') && !text('txPayBox').includes('Salário'), 'despesa nova continua com Despesas futuras');
+      $('txDialog').close();
+
+      // Voz (app e widget): "recebi uma receita futura" abre a lista das receitas futuras para escolher.
+      frame.contentWindow.onVoiceResult('recebi uma receita futura');
+      await wait(100);
+      check($('payDialog').open && text('payTitle') === 'Receber receita futura', 'voz "recebi uma receita futura" abre a janela de receber');
+      check(text('payHeard').includes('recebi uma receita futura'), 'janela mostra o que foi ouvido');
+      check(text('payBody').includes('Deste mês') && text('payBody').includes('Próximos meses') && text('payBody').includes('Salário') && !text('payBody').includes('Uber'), 'lista só as receitas futuras, deste mês e dos próximos');
+      check([...$('payBody').querySelectorAll('.pay-choice')].every((b) => b.classList.contains('income')), 'escolhas com valor em verde');
+      $('payDialog').close();
+      await wait(50);
+      frame.contentWindow.onVoiceResult('pagar despesa futura');
+      await wait(100);
+      check($('payDialog').open && text('payTitle') === 'Pagar despesa futura' && text('payBody').includes('Uber') && !text('payBody').includes('Salário'), 'voz "pagar despesa futura" continua com as despesas');
+      $('payDialog').close();
+      await wait(50);
 
       // Recebi: vira receita de verdade com a data de hoje.
       $('tabPrevisoes').click();
       await wait(100);
       check(money('forecastProjected').includes('1.400,00') && $('forecastProjected').classList.contains('positive'), 'saldo previsto no fim da aba Previsões, igual ao do Balanço');
-      doc().querySelector('#plannedListIncome .icon-btn.pay').click();
-      await wait(300);
+      check(!doc().querySelector('#plannedListIncome .icon-btn'), 'linha da receita futura sem botões');
+      check(!!doc().querySelector('#plannedListIncome .planned-row'), 'linha da receita futura continua tocável');
+      frame.contentWindow.onVoiceResult('recebi a receita futura');
+      await wait(100);
+      $('payBody').querySelector('.pay-choice').click();
+      await wait(350);
+      check(!$('payDialog').open, 'escolher na janela da voz lança como recebida e fecha');
       check(!text('plannedListIncome').includes('Salário') && money('plannedTotalIncome').includes('0,00'), 'recebida sai da lista do mês');
       $('tabBalanco').click();
       await wait(100);
@@ -120,9 +173,11 @@
       await swipe(-90, 200);
       check(text('monthLabel') === 'Janeiro de 2027', 'arraste mais vertical (rolagem) não troca o mês');
       // Editar e excluir a receita prevista de janeiro.
-      doc().querySelector('#plannedListIncome .icon-btn:not(.pay)').click();
+      doc().querySelector('#plannedListIncome .planned-row').click();
+      await wait(80);
+      check(![...$('plannedDialog').querySelectorAll('button')].some((b) => b.textContent.trim() === 'Recebi'), 'mês futuro sem Recebi');
+      check(await zoomAction('#plannedListIncome .planned-row', 'Editar'), 'card com Editar');
       check($('txTitle').textContent === 'Editar receita futura' && $('txAmount').value === '1.500,00', 'editar receita futura');
-      check(!doc().querySelector('#plannedListIncome .icon-btn.pay'), 'mês futuro sem Recebi');
       $('txDelete').click();
       await wait(300);
       check(!text('plannedListIncome').includes('Salário'), 'excluir receita futura');

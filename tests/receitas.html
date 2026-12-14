@@ -26,8 +26,23 @@
     const frame = document.getElementById('app');
     const { check, finish, failures } = makeReporter();
     const { $, doc, text, ready } = appDriver(frame);
+    // Abre as categorias (despesas ou receitas) no Balanço, sem fechar se já estiverem abertas.
+    const openCats = async (view) => {
+      $('tabBalanco').click();
+      await wait(100);
+      const id = view === 'receitas' ? 'catViewIncome' : 'catViewExpense';
+      if ($(id).getAttribute('aria-selected') !== 'true') { $(id).click(); await wait(100); }
+    };
     const money = (id) => (typeof id === 'string' ? text(id) : id.textContent).replace(/\s/g, ' ');
     const submit = async () => { $('txForm').requestSubmit(); await wait(300); };
+    // Desde c13612d a linha da previsão não tem botões: tocar nela abre o card ampliado.
+    const zoomAction = async (rowSel, label) => {
+      doc().querySelector(rowSel).click();
+      await wait(80);
+      const btn = [...$('plannedDialog').querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+      if (btn) { btn.click(); await wait(300); }
+      return !!btn;
+    };
     const newIncomeCat = async (name, iconKey) => {
       $('newIncomeCategory').click();
       $('catName').value = name;
@@ -49,24 +64,20 @@
       doc().dispatchEvent(new frame.contentWindow.Event('visibilitychange'));
       await wait(300);
 
-      $('tabCategorias').click();
-      await wait(100);
-      check(!$('compareBtn'), 'Categorias sem o botão Comparar');
+      // As categorias ficam no Balanço: os botões Despesas e Receitas abrem cada uma logo abaixo da rosca.
+      await openCats('despesas');
       check(!!$('catViewExpense') && !!$('catViewIncome') && $('catViewExpense').getAttribute('aria-selected') === 'true', 'botões Despesas (escolhido) e Receitas');
       const r1 = $('catViewExpense').getBoundingClientRect(); const r2 = $('catViewIncome').getBoundingClientRect();
-      check(Math.abs(r1.top - r2.top) < 2 && r2.left > r1.left, 'botões lado a lado, logo abaixo do mês');
-      check($('monthLabel').getBoundingClientRect().bottom <= r1.top, 'botões abaixo do mês');
-      check(!!doc().querySelector('.donut') && !!doc().querySelector('[data-category="despesas-fixas"]'), 'Despesas continua com o gráfico e os cards');
+      check(Math.abs(r1.top - r2.top) < 2 && r2.left > r1.left, 'botões lado a lado, logo abaixo da rosca do balanço');
+      check($('balanceCard').getBoundingClientRect().bottom <= r1.top, 'botões abaixo da rosca do balanço');
+      check(!!$('catPanel')?.querySelector('.donut') && !!$('catPanel').querySelector('[data-category="despesas-fixas"]'), 'Despesas continua com o gráfico e os cards');
 
       $('tabBalanco').click();
       await wait(100);
       check(!!$('compareBtn'), 'Comparar continua no Balanço');
 
       // Receitas: sem categorias ainda.
-      $('tabCategorias').click();
-      await wait(100);
-      $('catViewIncome').click();
-      await wait(100);
+      await openCats('receitas');
       check(!doc().querySelector('[data-category]'), 'Receitas não mostra as categorias de despesa');
       check(!!doc().querySelector('.donut') && text('chartLegend').includes('Sem categoria'), 'gráfico de receitas com a receita antiga em Sem categoria');
 
@@ -140,35 +151,57 @@
       await submit();
       check(text('plannedListIncome').includes('Freelance') && text('plannedListIncome').includes('Site'), 'receita futura mostra a categoria e os detalhes');
 
-      // Aba Categorias › Receitas.
-      $('tabCategorias').click();
-      await wait(100);
-      check($('catViewExpense').getAttribute('aria-selected') === 'true', 'a aba lembra o último botão escolhido (Despesas)');
-      $('catViewIncome').click();
-      await wait(100);
+      // Balanço › Receitas.
+      await openCats('receitas');
       const card = doc().querySelector(`[data-income-category="${salarioId}"]`);
       check(!!card && money(card).includes('3.000,00') && card.querySelector('circle')?.getAttribute('fill') === '#16A34A', 'card da categoria de receita com total e ícone verde');
       const free = doc().querySelector(`[data-income-category="${freeId}"]`);
       check(!!free && money(free).includes('800,00') && free.textContent.includes('previsto'), 'card mostra a receita futura como previsto');
-      check(money(doc().querySelector('.donut-center') ?? { textContent: '' }).includes('3.250,00'), 'centro do gráfico com o total de receitas do mês');
+      check(money($('catPanel')?.querySelector('.donut-center') ?? { textContent: '' }).includes('3.250,00'), 'centro do gráfico com o total de receitas do mês');
       check(text('chartLegend').includes('Salário') && text('chartLegend').includes('Sem categoria'), 'legenda com as categorias de receita');
       card.querySelector('.cat-arrow').click();
       await wait(50);
       check(card.classList.contains('open') && card.textContent.includes('Empresa X'), 'abrir o card lista as receitas do mês');
+      {
+        const win = frame.contentWindow;
+        const value = card.querySelector('.sub-tx-value');
+        const row = card.querySelector('.sub-tx').getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        const probe = doc().createElement('span');
+        probe.style.color = 'var(--income)';
+        doc().body.append(probe);
+        check(win.getComputedStyle(value).color === win.getComputedStyle(probe).color, 'valor da receita no card aberto em verde');
+        probe.remove();
+        check(Math.abs((row.left - box.left) - (box.right - row.right)) < 1 && row.left - box.left >= 12, 'linhas com a mesma margem dos dois lados');
+      }
 
-      // Recebi leva a categoria junto.
-      $('tabPrevisoes').click();
+      // Receita pela voz já vem com a categoria de receita citada.
+      frame.contentWindow.onVoiceResult('R$ 120 em freelance, logo da padaria');
       await wait(100);
-      doc().querySelector('#plannedListIncome .icon-btn.pay').click();
-      await wait(300);
+      check($('txDialog').open && text('txTitle') === 'Nova receita', 'voz abre a receita nova');
+      check($('txCat').selectedOptions[0]?.textContent === 'Freelance' && text('txCatBtn').includes('Freelance'), 'voz escolhe a categoria de receita citada');
+      check($('txDesc').value === 'Logo da padaria' && $('txAmount').value === '120,00', 'valor e detalhes sem o nome da categoria');
+      $('txDialog').close();
+      await wait(50);
+
+      // Recebi pela caixinha "Receitas futuras" da receita nova: lança com a categoria junto.
+      $('tabBalanco').click();
+      await wait(100);
+      $('fab').click();
+      $('addIncome').click();
+      $('txPayBox').querySelector('.pay-toggle').click();
+      const choice = $('txPayList').querySelector('.pay-choice');
+      check(!!choice && choice.textContent.includes('Freelance') && choice.querySelector('circle')?.getAttribute('fill') === '#16A34A', 'caixinha mostra a receita futura com a categoria e o ícone verde');
+      choice.click();
+      await wait(350);
+      check(!$('txDialog').open, 'tocar na receita futura lança e fecha o formulário');
       $('tabBalanco').click();
       await wait(100);
       const got = [...doc().querySelectorAll('#history .tx-row')].find((r) => r.textContent.includes('800,00'));
       check(!!got && got.textContent.includes('Freelance'), 'Recebi lança a receita com a categoria');
 
       // Excluir categoria com receitas: arquiva e o histórico continua.
-      $('tabCategorias').click();
-      await wait(100);
+      await openCats('receitas');
       $('manageBtn').click();
       await wait(100);
       doc().querySelector('[aria-label="Excluir Salário"]').click();

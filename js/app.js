@@ -19,7 +19,7 @@ const state = {
   planned: [], // despesas futuras: { id, month, categoryId, amountCents, description, createdAt }
   plannedIncome: [], // receitas futuras: mesmo store 'planned', com type: 'income' (categoria de receita opcional)
   incomeCats: [], // categorias de receita: kind 'income', únicas (sem subcategorias), sempre verdes
-  catView: 'despesas', // botões da aba Categorias: 'despesas' ou 'receitas'
+  catView: null, // botões Despesas/Receitas do Balanço: 'despesas', 'receitas' ou null (categorias fechadas)
   tab: 'balanco',
   currentMonth: monthOf(today()),
   month: monthOf(today()),
@@ -300,8 +300,9 @@ function openTxForm(type, tx = null, voice = null) {
   $('txError').textContent = '';
   $('txDelete').hidden = !tx;
   $('txHeard').hidden = !voice;
-  renderTxPayBox(type === 'expense' && !tx && !voice);
-  if (voice) fillFromVoice(voice, isExpense);
+  // Despesa nova: caixinha das despesas futuras; receita nova (All Features): caixinha das receitas futuras.
+  renderTxPayBox(!tx && !voice && (type === 'expense' || (type === 'income' && !PAIS)), type === 'income');
+  if (voice) fillFromVoice(voice, isExpense, withIncomeCat);
   syncUntilNote();
   $('txDialog').showModal();
   if (!voice) $('txAmount').focus();
@@ -312,7 +313,7 @@ function openTxForm(type, tx = null, voice = null) {
 
 // Cadastro por voz: o formulário abre preenchido e a pessoa só confirma.
 
-function fillFromVoice(voice, isExpense) {
+function fillFromVoice(voice, isExpense, withIncomeCat = false) {
   $('txHeard').replaceChildren(`Ouvi: “${voice.heard}”`);
   // "1795" pode ser R$ 17,95 ou R$ 1.795,00: o app escolhe o primeiro e oferece trocar com um toque.
   if (voice.ambiguousCents) {
@@ -330,6 +331,7 @@ function fillFromVoice(voice, isExpense) {
   }
   if (voice.amountCents) $('txAmount').value = fmtPlain(voice.amountCents);
   if (isExpense) fillExpenseCategories(voice.categoryId ?? undefined);
+  else if (withIncomeCat) fillIncomeCategories(voice.categoryId ?? undefined);
   $('txDesc').value = voice.description;
 }
 
@@ -353,8 +355,9 @@ function handleVoice(text) {
   }
   const mains = activeRoots().filter((r) => r.kind === 'main').map((r) => ({ ...r, subs: activeChildren(r.id) }));
   // Versão dos pais: sem despesas futuras, a voz só lança receita ou despesa.
-  const result = parseVoice(text, voiceChoices(), mains, { month: state.currentMonth, planned: !PAIS });
+  const result = parseVoice(text, voiceChoices(), mains, { month: state.currentMonth, planned: !PAIS, incomeCats: activeIncomeCats() });
   if (result.type === 'payPlanned') { openPayDialog(result); return; }
+  if (result.type === 'receivePlanned') { openPayDialog(result, true); return; }
   openTxForm(result.type, null, result);
 }
 
@@ -632,35 +635,44 @@ const plannedIncomeTotal = (month) => plannedIncomeOf(month).reduce((sum, p) => 
 // Pagar uma despesa futura com um toque: pela caixinha no formulário de despesa ou pela voz ("pagar despesa futura").
 const plannedSort = (a, b) => (a.date ?? `${a.month}-99`).localeCompare(b.date ?? `${b.month}-99`) || a.createdAt - b.createdAt;
 const duePlanned = () => state.planned.filter((p) => p.month <= state.currentMonth).sort(plannedSort);
+const duePlannedIncome = () => state.plannedIncome.filter((p) => p.month <= state.currentMonth).sort(plannedSort);
+const laterPlannedIncome = () => state.plannedIncome.filter((p) => p.month > state.currentMonth).sort(plannedSort);
 const laterPlanned = () => state.planned.filter((p) => p.month > state.currentMonth).sort(plannedSort);
 let payMessage = '';
 
 function payChoice(p, onPaid) {
+  const income = p.type === 'income';
   const cat = findCat(p.categoryId);
+  // Receita futura sem categoria: o nome é o Detalhes (ou "Receita"), como na aba Previsões.
+  const name = cat?.name ?? (income ? (p.description || 'Receita') : 'Sem categoria');
   const when = p.date ? `Dia ${shortDate(p.date)}` : p.month < state.currentMonth ? monthLabel(p.month) : '';
-  const meta = [when, p.description, p.parts ? `${p.part}/${p.parts}` : ''].filter(Boolean).join(' · ');
+  const meta = [when, income && !cat ? '' : p.description, p.parts ? `${p.part}/${p.parts}` : ''].filter(Boolean).join(' · ');
   return h('button', {
-    type: 'button', class: 'pay-choice', 'data-pay': p.id, 'aria-label': `Pagar ${cat?.name ?? 'despesa'} ${fmtMoney(p.amountCents)}`,
+    type: 'button', class: `pay-choice ${income ? 'income' : ''}`, 'data-pay': p.id,
+    'aria-label': `${income ? 'Receber' : 'Pagar'} ${name} ${fmtMoney(p.amountCents)}`,
     onClick: async (e) => {
       e.currentTarget.disabled = true;
-      if (await payPlanned(p)) onPaid(p);
+      if (await (income ? receivePlanned(p) : payPlanned(p))) onPaid(p);
     },
   },
-  categoryIcon(p.categoryId, 'cat-icon small') ?? h('span', { class: 'cat-icon small placeholder', 'aria-hidden': 'true' }),
-  h('span', { class: 'pay-text' }, h('span', { class: 'pay-name' }, cat?.name ?? 'Sem categoria'), meta ? h('span', { class: 'pay-meta' }, meta) : null),
+  (cat ? categoryIcon(p.categoryId, 'cat-icon small') : null)
+    ?? (income ? h('span', { class: 'badge-icon income small', 'aria-hidden': 'true' }, icon('up')) : h('span', { class: 'cat-icon small placeholder', 'aria-hidden': 'true' })),
+  h('span', { class: 'pay-text' }, h('span', { class: 'pay-name' }, name), meta ? h('span', { class: 'pay-meta' }, meta) : null),
   h('span', { class: 'pay-value' }, fmtMoney(p.amountCents)));
 }
 
-// Botão no topo do formulário de despesa nova: agrupa as despesas futuras deste mês (e as atrasadas).
-// Começa fechado, para não alongar a tela; a setinha abre a lista para baixo, e tocar numa delas já lança.
-function renderTxPayBox(show) {
-  const due = show ? duePlanned() : [];
+// Botão no topo do formulário de despesa nova (ou de receita nova): agrupa as despesas futuras (ou receitas
+// futuras) deste mês e as atrasadas. Começa fechado, para não alongar a tela; a setinha abre a lista para
+// baixo, e tocar numa delas já lança (como paga ou como recebida).
+function renderTxPayBox(show, income = false) {
+  const due = show ? (income ? duePlannedIncome() : duePlanned()) : [];
   $('txPayBox').hidden = !due.length;
+  $('txPayBox').classList.toggle('income', income);
   if (!due.length) { $('txPayBox').replaceChildren(); return; }
   const list = h('div', { class: 'pay-list', id: 'txPayList', hidden: true },
-    h('p', { class: 'pay-box-title' }, 'Toque numa delas para lançar como paga'),
+    h('p', { class: 'pay-box-title' }, income ? 'Toque numa delas para lançar como recebida' : 'Toque numa delas para lançar como paga'),
     ...due.map((p) => payChoice(p, (paid) => {
-      quickMessage = `Despesa paga: ${fmtMoney(paid.amountCents)}`;
+      quickMessage = `${income ? 'Receita recebida' : 'Despesa paga'}: ${fmtMoney(paid.amountCents)}`;
       $('txDialog').close();
     })));
   const total = due.reduce((sum, p) => sum + p.amountCents, 0);
@@ -673,21 +685,24 @@ function renderTxPayBox(show) {
       button.setAttribute('aria-expanded', String(open));
     },
   },
-  h('span', { class: 'cat-select-text' }, 'Despesas futuras'),
+  h('span', { class: 'cat-select-text' }, income ? 'Receitas futuras' : 'Despesas futuras'),
   h('span', { class: 'pay-toggle-count' }, `${due.length} · ${fmtMoney(total)}`),
   icon('chevron', 'cat-select-arrow'));
   $('txPayBox').replaceChildren(button, list);
 }
 
-function renderPayDialog(filterCat) {
-  // Categoria dita na voz filtra a lista, se houver alguma despesa futura dela; senão mostra todas.
-  const useFilter = filterCat && state.planned.some((p) => p.categoryId === filterCat);
+// income: lista as receitas futuras ("recebi uma receita futura"); senão, as despesas futuras.
+function renderPayDialog(filterCat, income = false) {
+  // Categoria dita na voz filtra a lista, se houver alguma previsão dela; senão mostra todas.
+  const all = income ? state.plannedIncome : state.planned;
+  const useFilter = filterCat && all.some((p) => p.categoryId === filterCat);
   const pick = (list) => (useFilter ? list.filter((p) => p.categoryId === filterCat) : list);
-  const due = pick(duePlanned());
-  const later = pick(laterPlanned());
-  const onPaid = (paid) => { payMessage = `Despesa paga: ${fmtMoney(paid.amountCents)}`; $('payDialog').close(); };
+  const due = pick(income ? duePlannedIncome() : duePlanned());
+  const later = pick(income ? laterPlannedIncome() : laterPlanned());
+  const onPaid = (paid) => { payMessage = `${income ? 'Receita recebida' : 'Despesa paga'}: ${fmtMoney(paid.amountCents)}`; $('payDialog').close(); };
+  $('payTitle').textContent = income ? 'Receber receita futura' : 'Pagar despesa futura';
   $('payBody').replaceChildren(...[
-    !due.length && !later.length ? empty('Nenhuma despesa futura cadastrada.') : null,
+    !due.length && !later.length ? empty(income ? 'Nenhuma receita futura cadastrada.' : 'Nenhuma despesa futura cadastrada.') : null,
     due.length ? h('p', { class: 'pay-section' }, 'Deste mês') : null,
     due.length ? h('div', { class: 'pay-list' }, due.map((p) => payChoice(p, onPaid))) : null,
     later.length ? h('p', { class: 'pay-section' }, 'Próximos meses') : null,
@@ -695,12 +710,12 @@ function renderPayDialog(filterCat) {
   ].filter(Boolean));
 }
 
-function openPayDialog(voice = null) {
+function openPayDialog(voice = null, income = false) {
   closeFabMenu();
   payMessage = '';
   $('payHeard').hidden = !voice;
   if (voice) $('payHeard').replaceChildren(`Ouvi: “${voice.heard}”`);
-  renderPayDialog(voice?.categoryId ?? null);
+  renderPayDialog(voice?.categoryId ?? null, income);
   $('payDialog').showModal();
 }
 const plannedTotal = (month) => plannedOf(month).reduce((sum, p) => sum + p.amountCents, 0);
@@ -1056,6 +1071,49 @@ async function makeBackup() {
   }
 }
 
+// Restaurar backup: lê um arquivo gerado pelo "Fazer backup" (deste app ou do Finanças 2) e, depois de
+// confirmar, troca todos os dados deste app pelos do arquivo.
+export function readBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return null; }
+  const list = (x) => (Array.isArray(x) ? x : null);
+  if (!data || data.app !== 'financas-pessoais') return null;
+  const transactions = list(data.transactions);
+  const categories = list(data.categories);
+  if (!transactions || !categories) return null;
+  const ok = (items) => items.every((x) => x && typeof x === 'object' && typeof x.id === 'string');
+  const budgets = list(data.budgets) ?? [];
+  const planned = list(data.planned) ?? [];
+  if (![transactions, categories, budgets, planned].every(ok)) return null;
+  return { transactions, categories, budgets, planned };
+}
+
+function pickBackup() {
+  setAppMenu(false);
+  $('restoreFile').value = '';
+  $('restoreFile').click();
+}
+
+async function restoreBackup(file) {
+  if (!file) return;
+  const data = readBackup(await file.text());
+  if (!data) { toast('Esse arquivo não é um backup do Finanças.'); return; }
+  const futures = data.planned.length;
+  const body = `O arquivo tem ${data.transactions.length} movimentações, ${data.categories.length} categorias, ` +
+    `${data.budgets.length} orçamentos e ${futures} ${futures === 1 ? 'previsão' : 'previsões'}. ` +
+    'Tudo o que está neste app agora será substituído por ele.';
+  if (!await confirmDialog('Restaurar backup?', body, 'Restaurar')) return;
+  try {
+    await db.replaceAll(data);
+    await reload();
+    render();
+    toast('Backup restaurado.');
+  } catch (error) {
+    console.error(error);
+    toast('Não foi possível restaurar o backup.');
+  }
+}
+
 window.onNativeFileSaved = (saved) => toast(saved ? 'Backup salvo.' : 'Backup cancelado.');
 
 // Menu de três pontinhos do card Histórico e a janela de edição.
@@ -1095,29 +1153,50 @@ function viewBalanco() {
 
   const balPeriod = effectivePeriod(state.bal);
   const periodTxs = chartTxs(balPeriod, state.bal.day);
-  // Saldo contínuo: o que sobrou (ou faltou) antes do período continua valendo. Não vira receita: Receitas e
-  // Despesas seguem contando só o período.
-  const periodStart = { day: state.bal.day, today: today(), week: weekStart(today()), month: `${state.month}-01` }[balPeriod];
+  // O Saldo é sempre do mês, qualquer que seja o período da setinha (ela só muda Receitas, Despesas e o balanço).
+  // Saldo contínuo: o que sobrou (ou faltou) antes do mês continua valendo, sem virar receita.
   // O saldo contínuo começa em novembro/2026: o resultado de outubro fica só em outubro.
-  const carried = state.txs.filter((t) => t.date >= CARRY_FROM && t.date < periodStart).reduce((sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents), 0);
-  const balance = carried + periodTxs.reduce((sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents), 0);
+  const signed = (sum, t) => sum + (t.type === 'income' ? t.amountCents : -t.amountCents);
+  const carried = state.txs.filter((t) => t.date >= CARRY_FROM && t.date < `${state.month}-01`).reduce(signed, 0);
+  const balance = carried + chartTxs('month').reduce(signed, 0);
   const projected = projectedOf(state.month, balance);
-  // Saldo, Receitas e Despesas seguem o período escolhido na setinha do Saldo.
+  // Receitas e Despesas seguem o período escolhido na setinha; o Saldo, não.
   const suffix = { today: 'de hoje', week: 'da semana', month: 'do mês', day: `de ${shortDate(state.bal.day)}` }[balPeriod];
-  const heroLabel = `Saldo ${suffix}`;
+  const heroLabel = 'Saldo do mês';
   const sumOf = (type) => periodTxs.filter((t) => t.type === type).reduce((sum, t) => sum + t.amountCents, 0);
+
+  // Balanço e Categorias numa aba só (layout aprovado no Finanças 2). No topo, a rosca das receitas e despesas do período com o
+  // balanço no centro; logo abaixo, os botões Despesas e Receitas abrem as categorias (como a antiga aba).
+  const incomeSum = sumOf('income');
+  const expenseSum = sumOf('expense');
+  const moved = incomeSum + expenseSum;
+  const balSegments = [
+    ['income', 'Receitas', incomeSum, 'var(--income)'],
+    ['expense', 'Despesas', expenseSum, 'var(--expense)'],
+  ].filter(([, , v]) => v > 0).map(([id, name, total, color]) => ({ id, name, total, share: total / moved, color }));
+  const result = incomeSum - expenseSum;
+  const donut = donutChart(balSegments, result, `Balanço ${suffix}`);
+  donut.classList.add('balance-donut');
+  if (result < 0) donut.classList.add('negative');
 
   return [
     monthBar(),
-    h('section', { class: 'card hero' },
-      editPop('balPop', 'Período do saldo',
+    h('section', { class: 'card donut-card', id: 'balanceCard' },
+      editPop('balPop', 'Período do balanço',
         h('p', { class: 'pop-title' }, 'Período'),
-        periodPicker(state.bal, 'balDay', 'Período do saldo')),
+        periodPicker(state.bal, 'balDay', 'Período do balanço')),
+      donut,
+      h('div', { class: 'legend', id: 'balanceLegend' },
+        h('div', { class: 'legend-row' }, h('i', { class: 'key', style: 'background:var(--income)' }), h('span', {}, 'Receitas')),
+        h('div', { class: 'legend-row' }, h('i', { class: 'key', style: 'background:var(--expense)' }), h('span', {}, 'Despesas')))),
+    catViewSwitch(),
+    state.catView ? h('div', { class: 'cat-panel', id: 'catPanel' }, ...viewCategorias(true).flat().filter(Boolean)) : null,
+    h('section', { class: 'card hero' },
       h('p', { class: 'hero-label' }, heroLabel),
       h('div', { class: 'hero-row' },
         h('p', { class: `hero-value ${balance < 0 ? 'negative' : ''}`, id: 'balance' }, fmtMoney(balance)),
-        // Só no período do mês: o saldo com as receitas futuras e depois de pagar as despesas futuras, transparente.
-        balPeriod === 'month' && (plannedTotal(state.month) || plannedIncomeTotal(state.month) || budgetRemaining(state.month))
+        // O saldo com as receitas futuras e depois de pagar as despesas futuras, transparente.
+        (plannedTotal(state.month) || plannedIncomeTotal(state.month) || budgetRemaining(state.month))
           ? h('p', {
             class: `hero-projected ${signClass(projected)}`, id: 'balanceProjected',
             'aria-label': `Com as receitas e despesas futuras e o orçamento que falta gastar: ${fmtMoney(projected)}`,
@@ -1373,7 +1452,8 @@ const welcomeCard = () => h('section', { class: 'card welcome-card' },
   h('p', { class: 'note' }, 'Comece com uma categoria principal (por exemplo, Casa) e depois crie as subcategorias dentro dela (Aluguel, Luz, Internet). As subcategorias usam a mesma cor da principal.'),
   h('button', { class: 'btn primary', type: 'button', id: 'welcomeNew', onClick: () => openNewCategory() }, '+ Nova categoria'));
 
-function viewCategorias() {
+// embedded: dentro do Balanço, sem a faixa do mês e sem os botões, que já estão lá.
+function viewCategorias(embedded = false) {
   const groups = categoryTotals(state.txs, state.month, state.cats);
   const rootCount = rootsOf(state.cats).length;
   const monthSegments = donutSegments(groups, rootCount).map(fixedColor);
@@ -1389,7 +1469,7 @@ function viewCategorias() {
   const emptyText = { today: 'Nenhuma despesa hoje.', week: 'Nenhuma despesa nesta semana.', month: 'Nenhuma despesa neste mês.', day: `Nenhuma despesa em ${shortDate(state.chart.day)}.` }[period];
 
   // All Features: o Comparar fica só no Balanço; aqui entram os botões Despesas e Receitas.
-  const head = PAIS ? [monthBar()] : [monthBar({ compare: false }), catViewSwitch()];
+  const head = embedded ? [] : PAIS ? [monthBar()] : [monthBar({ compare: false }), catViewSwitch()];
   if (!PAIS && state.catView === 'receitas') return [...head, ...viewIncomeCategorias()];
   if (!activeRoots().length && !groups.length) return [...head, welcomeCard()];
 
@@ -1412,11 +1492,12 @@ function viewCategorias() {
   ];
 }
 
-// Botões logo abaixo do mês na aba Categorias: categorias de despesas e categorias de receitas.
+// Botões Despesas e Receitas no Balanço: tocar abre as categorias daquele tipo logo abaixo; tocar de novo
+// no mesmo botão fecha.
 function catViewSwitch() {
   const tab = (view, id, label) => h('button', {
-    type: 'button', role: 'tab', id, 'aria-selected': String(state.catView === view),
-    onClick: () => { if (state.catView !== view) { state.catView = view; state.pop = null; render(); } },
+    type: 'button', role: 'tab', id, 'aria-selected': String(state.catView === view), 'aria-expanded': String(state.catView === view),
+    onClick: () => { state.catView = state.catView === view ? null : view; state.pop = null; render(); },
   }, label);
   return h('div', { class: 'seg budget-switch cat-switch', role: 'tablist', 'aria-label': 'Categorias de despesas ou de receitas' },
     tab('despesas', 'catViewExpense', 'Despesas'),
@@ -2090,9 +2171,10 @@ function render() {
   document.title = `${TITLES[state.tab]} · Finanças Pessoais`;
   const isBalanco = state.tab === 'balanco';
   $('fabWrap').hidden = !isBalanco;
-  $('manageBtn').hidden = state.tab !== 'categorias';
+  // Gerenciar categorias: no Balanço, enquanto as categorias de despesas ou de receitas estão abertas.
+  $('manageBtn').hidden = !(isBalanco && state.catView);
   closeFabMenu();
-  for (const [id, tab] of [['tabOrcamento', 'orcamento'], ['tabCategorias', 'categorias'], ['tabBalanco', 'balanco'], ['tabPrevisoes', 'previsoes']]) {
+  for (const [id, tab] of [['tabOrcamento', 'orcamento'], ['tabBalanco', 'balanco'], ['tabPrevisoes', 'previsoes']]) {
     if (!$(id)) continue;
     if (tab === state.tab) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
@@ -2175,7 +2257,6 @@ function bindEvents() {
   $('tabOrcamento').addEventListener('click', () => setTab('orcamento'));
   $('tabPrevisoes').addEventListener('click', () => setTab('previsoes'));
   bindForecastSwipe();
-  $('tabCategorias').addEventListener('click', () => setTab('categorias'));
   $('tabBalanco').addEventListener('click', () => setTab('balanco'));
   $('fab').addEventListener('click', () => setFabMenu($('fabMenu').hidden));
   $('addIncome').addEventListener('click', () => openTxForm('income'));
@@ -2194,6 +2275,8 @@ function bindEvents() {
   $('histClose').addEventListener('click', () => $('histDialog').close());
   $('appMenuBtn').addEventListener('click', () => setAppMenu($('appMenu').hidden));
   $('backupBtn').addEventListener('click', makeBackup);
+  $('restoreBtn').addEventListener('click', pickBackup);
+  $('restoreFile').addEventListener('change', (e) => restoreBackup(e.target.files[0]));
   $('typeClose').addEventListener('click', () => $('typeDialog').close());
   $('typeDialog').addEventListener('click', (e) => { if (e.target === $('typeDialog')) $('typeDialog').close(); });
   $('histDialog').addEventListener('click', (e) => { if (e.target === $('histDialog')) $('histDialog').close(); });

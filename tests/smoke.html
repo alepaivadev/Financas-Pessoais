@@ -20,6 +20,12 @@
     const { $, doc, text, ready, fill, addTx } = app;
 
     const month = monthOf(today());
+    // As categorias ficam no Balanço: o botão Despesas abre a rosca e os cards logo abaixo da rosca do balanço.
+    const openCats = async () => {
+      $('tabBalanco').click();
+      await wait(100);
+      if ($('catViewExpense').getAttribute('aria-selected') !== 'true') { $('catViewExpense').click(); await wait(100); }
+    };
 
     const createV1Database = () => new Promise((resolve, reject) => {
       const request = indexedDB.open('financas-pessoais', 1);
@@ -82,12 +88,13 @@
       check(text('monthLabel') === monthLabel(month) && text('compareBtn') === 'Comparar', 'abre no mês atual');
       check(!$('nextMonth').disabled, 'avança para meses futuros');
       check($('appMenu').contains($('backupBtn')) && $('appMenu').hidden && !$('backupDialog'), 'backup só no menu de três pontinhos do topo');
-      $('tabCategorias').click();
-      check(!$('view').querySelector('#backupBtn'), 'Categorias sem o botão de download na tela');
-      check(!$('manageBtn').hidden, 'Categorias mostra o botão de gerenciar');
+      check($('manageBtn').hidden, 'Balanço com as categorias fechadas não mostra o gerenciar');
+      await openCats();
+      check(!$('view').querySelector('#backupBtn'), 'categorias sem o botão de download na tela');
+      check(!$('manageBtn').hidden, 'categorias abertas mostram o botão de gerenciar');
       $('tabOrcamento').click();
       check(!$('view').querySelector('#backupBtn') && $('manageBtn').hidden && !$('compareBtn'), 'Orçamento sem download, sem gerenciar e sem comparar');
-      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabCategorias,tabOrcamento,tabPrevisoes', 'quatro abas na ordem Balanço, Categorias, Orçamento, Previsões');
+      check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabOrcamento,tabPrevisoes', 'três abas na ordem Balanço, Orçamento, Previsões');
       $('tabBalanco').click();
       const box = (el) => el.getBoundingClientRect();
       const titleCenter = box($('monthLabel')).left + box($('monthLabel')).width / 2;
@@ -161,18 +168,17 @@
       await wait(250);
       check(!!historyRow('Emergência'), 'desfazer restaura');
 
-      $('tabCategorias').click();
-      await wait(100);
+      await openCats();
       const orcamentoCenter = box($('monthLabel')).left + box($('monthLabel')).width / 2;
       const orcamentoView = box($('view')).left + box($('view')).width / 2;
-      check(text('monthLabel') === monthLabel(month) && Math.abs(orcamentoCenter - orcamentoView) < 1, `mês centralizado também em Categorias (diferença ${Math.abs(orcamentoCenter - orcamentoView).toFixed(1)}px)`);
-      check(!$('compareBtn') && !!$('catViewExpense') && !!$('catViewIncome'), 'Categorias sem Comparar, com os botões Despesas e Receitas');
+      check(text('monthLabel') === monthLabel(month) && Math.abs(orcamentoCenter - orcamentoView) < 1, `mês centralizado com as categorias abertas (diferença ${Math.abs(orcamentoCenter - orcamentoView).toFixed(1)}px)`);
+      check(!!$('compareBtn') && !!$('catViewExpense') && !!$('catViewIncome'), 'Balanço com Comparar e os botões Despesas e Receitas');
       check(doc().querySelector('#chartPopBtn') && (() => { $('chartPopBtn').click(); const sel = doc().querySelector('#chartPop [data-value="sub"]'); const ok = sel?.getAttribute('aria-selected') === 'true'; $('chartPopBtn').click(); return ok; })(), 'rosca abre em Subcategorias');
       $('chartPopBtn').click();
       doc().querySelector('#chartPop [data-value="main"]').click();
       await wait(50);
-      check(doc().querySelectorAll('.donut .segment').length === 3, 'rosca com 3 categorias');
-      check(money(doc().querySelector('.donut-center')).includes('450,50'), 'rosca soma as despesas');
+      check($('catPanel').querySelectorAll('.donut .segment').length === 3, 'rosca com 3 categorias');
+      check(money($('catPanel').querySelector('.donut-center')).includes('450,50'), 'rosca soma as despesas');
       const card = (id) => doc().querySelector(`[data-category="${id}"]`);
       check(['despesas-fixas', 'despesas-variaveis', 'emergencia-principal'].every(card), 'três cards principais (Emergência convertida)');
       check(money(card('despesas-fixas')).includes('150,00') && money(card('despesas-variaveis')).includes('250,50'), 'total por categoria');
@@ -233,8 +239,7 @@
       check(!!doc().querySelector('[data-add="outras"] [data-value="emergencia"]') && !!doc().querySelector('[data-add="outras"] [data-value="uber"]') && !doc().querySelector('[data-add="outras"] [data-value="despesas-variaveis"]'), 'o + lista subcategorias e Emergência, não a principal');
       doc().querySelector('[data-add="outras"] [data-value="uber"]').click();
       check(!!doc().querySelector('[data-budget="despesas-variaveis"]') && !!$('budget-uber') && !$('budget-despesas-variaveis'), 'escolher pelo + mostra a principal e a caixa da subcategoria');
-      $('tabCategorias').click();
-      await wait(100);
+      await openCats();
 
       card('despesas-fixas');
       check(money(card('despesas-fixas')).includes('150,00'), 'excluir categoria preserva o total do mês');
@@ -256,9 +261,8 @@
       await wait(250);
       check($('budget-uber').value === '200,00', 'orçamento salvo');
       check(!doc().querySelector('.budget-stats') && !doc().querySelector('[data-budget="uber"] .over'), 'orçamento mostra só nome, ícone e valor');
-      $('tabCategorias').click();
-      await wait(100);
-      check(money(doc().querySelector('.donut-center')).includes('450,50'), 'orçamento não duplica o total de despesas');
+      await openCats();
+      check(money($('catPanel').querySelector('.donut-center')).includes('450,50'), 'orçamento não duplica o total de despesas');
 
       await replaceAll({
         categories: [{ id: 'x', name: 'Importada', kind: 'independent', parentId: null, order: 0 }],
@@ -283,8 +287,7 @@
         request.onerror = () => reject(request.error);
       });
       check(stored.join() === 'i1', 'registro anterior a outubro é apagado');
-      $('tabCategorias').click();
-      await wait(100);
+      await openCats();
 
 
       const worker = await frame.contentWindow.navigator.serviceWorker.ready;

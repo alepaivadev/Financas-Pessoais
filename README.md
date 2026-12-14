@@ -6,21 +6,21 @@ App de controle financeiro pessoal para Android (APK) e navegador (PWA): receita
 
 ## Funcionalidades
 
-- **Três abas:** Balanço (esquerda), Categorias (meio) e Orçamento (direita).
-- **Balanço do mês:** saldo, receitas e despesas, com período escolhível (hoje, esta semana, mês ou um dia específico) e histórico de movimentações com edição e exclusão. Abaixo do saldo, em transparente, o **saldo previsto** depois das despesas futuras do mês.
+- **Três abas:** Balanço (com as categorias), Orçamento e Previsões.
+- **Balanço:** no topo, uma rosca com as receitas e despesas do período (hoje, esta semana, mês ou um dia específico) e o balanço no centro. Logo abaixo, os botões **Despesas** e **Receitas** abrem as categorias daquele tipo (gráfico e cards com orçamento); tocar de novo fecha. Depois vêm o **Saldo do mês** (sempre do mês, contínuo entre os meses), as caixinhas de receitas e despesas e o histórico de movimentações com edição e exclusão. Abaixo do saldo, em transparente, o **saldo previsto** depois das despesas futuras do mês.
 - **Troca de mês:** toque no nome do mês para abrir a faixa com os meses (inclusive os próximos, para ver as despesas futuras); toque num mês ou arraste para os lados. Num mês futuro aparece "Voltar ao mês atual".
 - **Comparar meses:** escolha o mês a comparar numa lista, gráfico de linha do valor acumulado por dia (com até 3 meses a mais no gráfico) e o top 3 de despesas ou receitas de cada mês.
-- **Categorias em dois níveis:** só **categoria principal** e **subcategoria**. Categorias independentes antigas viram uma principal com uma subcategoria de mesmo nome, sem perder lançamentos. Uma instalação nova começa **sem nenhuma categoria**: cada pessoa cria as suas (botão de caneta em Categorias).
+- **Categorias em dois níveis:** só **categoria principal** e **subcategoria**. Categorias independentes antigas viram uma principal com uma subcategoria de mesmo nome, sem perder lançamentos. Uma instalação nova começa **sem nenhuma categoria**: cada pessoa cria as suas (botão de caneta com as categorias abertas no Balanço).
 - **Ícones e cores:** 52 ícones e 13 cores para escolher ao criar uma categoria. **Subcategorias herdam a cor da categoria principal automaticamente**; mudar a cor da principal muda todas as filhas.
 - **Aba Orçamento:** mostra só as subcategorias com orçamento no mês; o **+** embaixo de cada categoria principal cadastra nas que faltam. Só o mês atual é editável; meses passados ficam para consulta. "Copiar do mês anterior".
-- **Despesas futuras:** na aba Orçamento, cadastre o que ainda vai pagar, sem repetir, **mensalmente** até um mês ou em **datas personalizadas** (ex.: parcelas em 24/11, 08/12 e 22/12). Elas descontam do saldo previsto e aparecem como **comprometido** na subcategoria em que foram cadastradas. "Paguei" lança a despesa de verdade com um toque.
+- **Despesas futuras:** na aba Previsões, cadastre o que ainda vai pagar, sem repetir, **mensalmente** até um mês ou em **datas personalizadas** (ex.: parcelas em 24/11, 08/12 e 22/12). Elas descontam do saldo previsto e aparecem como **comprometido** na subcategoria em que foram cadastradas. "Paguei" lança a despesa de verdade com um toque.
 - **Pagar despesa futura com um toque:** ao lançar uma despesa nova, uma caixinha mostra as despesas futuras do mês; tocar numa delas já lança.
-- **Barras de orçamento** na aba Categorias: verde (até 70%), laranja (70% a 100%) e vermelha (acima de 100%), já contando o comprometido.
+- **Barras de orçamento** nas categorias do Balanço: verde (até 70%), laranja (70% a 100%) e vermelha (acima de 100%), já contando o comprometido.
 - **Gráfico de rosca** por subcategoria (padrão) ou categoria principal, com as cores escolhidas.
 - **Valor com vírgula automática:** os números entram pela direita ("123456" vira 1.234,56).
 - **Lançamento por voz** (sem IA e sem internet): entende frases como "gastei 17,95 no mercado", "recebi 1.500 de salário" ou "Pix de 84,99 internet", com valores em número ou por extenso. Também entende despesas futuras ("despesa futura de 57,60 por mês até fevereiro em gastos pessoais", "... na data 24 de novembro, 8 de dezembro, no valor de 21,68 cada uma") e "pagar despesa futura", que abre a lista para escolher qual foi paga. O formulário abre preenchido para confirmar.
 - **Widget "Lançar por voz"** na tela inicial do Android: um toque e já pode falar.
-- **Backup** em arquivo JSON (menu de três pontinhos › Fazer backup).
+- **Backup** em arquivo JSON (menu de três pontinhos › Fazer backup) e **Restaurar backup** no mesmo menu, que troca todos os dados do app pelos do arquivo depois de confirmar.
 
 ## Como é feito
 

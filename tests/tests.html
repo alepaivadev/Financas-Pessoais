@@ -160,6 +160,43 @@
       const r = parseVoice(said, voiceCats);
       eq([r.type, r.amountCents, r.categoryId, r.description], [type, cents, cat, desc], `voz: "${said}"`);
     }
+    // "Recebi uma receita futura": abre a lista das receitas futuras (com filtro pela categoria de receita citada).
+    const incomeCats = [{ id: 'sal', name: 'Salário', kind: 'income' }, { id: 'free', name: 'Freelance', kind: 'income' }];
+    for (const [said, cat] of [
+      ['recebi uma receita futura', null],
+      ['Recebi a receita futura', null],
+      ['receber receita futura', null],
+      ['dar baixa na receita futura', null],
+      ['recebi uma receita prevista', null],
+      ['recebi a receita futura do salário', 'sal'],
+      ['recebi uma receita futura de freelance', 'free'],
+    ]) {
+      const r = parseVoice(said, voiceCats, [], { incomeCats });
+      eq([r.type, r.categoryId], ['receivePlanned', cat], `voz: "${said}"`);
+    }
+    eq(parseVoice('recebi uma receita futura', voiceCats, [], { planned: false }).type, 'income', 'voz: Low Features não tem "recebi uma receita futura"');
+    eq(parseVoice('pagar despesa futura', voiceCats).type, 'payPlanned', 'voz: "pagar despesa futura" continua igual');
+    eq(parseVoice('recebi 200 de salário', voiceCats, [], { incomeCats }).type, 'income', 'voz: "recebi 200" continua sendo receita');
+    // Receita pela voz já escolhe a categoria de receita citada; o resto da frase vai para os detalhes.
+    const ajuda = [...incomeCats, { id: 'ajuda', name: 'Ajuda familiar', kind: 'income' }];
+    for (const [said, cat, cents, desc] of [
+      ['receita de r$ 100 ajuda familiar pizza da mãe', 'ajuda', 10000, 'Pizza da mãe'],
+      ['recebi 200 de salário', 'sal', 20000, ''],
+      ['recebi 350 de freelance do site', 'free', 35000, 'Site'],
+      ['ganhei 50 da ajuda familiar', 'ajuda', 5000, ''],
+      ['recebi 80 da venda da rifa', null, 8000, 'Venda da rifa'],
+      // Sem "receita"/"recebi": a categoria de receita citada já faz virar receita.
+      ['R$ 200 em ajuda familiar, Pix da mãe', 'ajuda', 20000, 'Pix da mãe'],
+      ['200 reais ajuda familiar', 'ajuda', 20000, ''],
+      ['1500 de freelance do site', 'free', 150000, 'Site'],
+    ]) {
+      const r = parseVoice(said, voiceCats, [], { incomeCats: ajuda });
+      eq([r.type, r.categoryId, r.amountCents, r.description], ['income', cat, cents, desc], `voz: receita "${said}"`);
+    }
+    const asExpense = parseVoice('35 no Uber', voiceCats, [], { incomeCats: ajuda });
+    eq([asExpense.type, asExpense.categoryId], ['expense', 'uber'], 'voz: despesa continua despesa com categorias de receita cadastradas');
+    eq(parseVoice('200 em ajuda familiar', voiceCats).type, 'expense', 'voz: sem categorias de receita (Low Features), sem "receita" continua despesa');
+    eq(parseVoice('receita de 100 ajuda familiar', voiceCats).categoryId, null, 'voz: sem categorias de receita (Low Features), receita fica sem categoria');
     eq(parseVoice('1795 em Uber', voiceCats).ambiguousCents, 179500, 'voz: "1795" oferece R$ 1.795,00 como alternativa');
     eq(parseVoice('17,95 em Uber', voiceCats).ambiguousCents, null, 'voz: "17,95" não é ambíguo');
 
