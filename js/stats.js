@@ -27,7 +27,8 @@ export function categoryTotals(txs, month, cats) {
   return rootsOf(cats)
     .map((cat, slot) => {
       const children = childrenOf(cats, cat.id).map((c) => ({ cat: c, total: totalOf(c.id) }));
-      const total = cat.kind === 'main' ? children.reduce((sum, c) => sum + c.total, 0) : totalOf(cat.id);
+      // Principal soma as subcategorias e o que foi lançado nela mesma enquanto não tinha subcategorias.
+      const total = cat.kind === 'main' ? totalOf(cat.id) + children.reduce((sum, c) => sum + c.total, 0) : totalOf(cat.id);
       return { cat, slot, total, children: children.filter(visible) };
     })
     .filter(visible);

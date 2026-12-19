@@ -68,6 +68,11 @@
     eq(groups.map((g) => [g.cat.id, g.total]), [['despesas-fixas', 1000], ['despesas-variaveis', 1100], ['emergencia', 50]], 'total da principal soma as subcategorias');
     eq(groups[0].children.length, 6, 'subcategorias sem gasto continuam visíveis');
     eq(groups.reduce((s, g) => s + g.total, 0), monthTotals(txs, '2026-10').expense, 'cards fecham com as despesas do mês');
+    // Principal criada sem subcategorias recebe despesas; quando ganha uma subcategoria, soma as duas.
+    const farm = [makeCategory('farm', 'Farmácia', 'main', null, 0), makeCategory('rem', 'Remédios', 'sub', 'farm', 1)];
+    eq(categoryTotals([tx('f1', 'expense', 2500, '2026-10-02', 'farm'), tx('f2', 'expense', 1000, '2026-10-03', 'rem')], '2026-10', farm)[0].total, 3500, 'principal soma o que foi lançado nela e nas subcategorias');
+    const farmVoice = parseVoice('25 na farmácia remédio', [farm[0]], [{ ...farm[0], subs: [] }], { planned: false });
+    eq([farmVoice.categoryId, farmVoice.amountCents, farmVoice.description], ['farm', 2500, 'Remédio'], 'voz acha a principal ainda sem subcategorias');
 
     const segments = donutSegments(groups, 3);
     eq(segments.map((s) => s.color), ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'], 'cor acompanha a categoria');

@@ -2,7 +2,7 @@
 
 Versão simplificada do app de controle financeiro pessoal, pensada para quem quer só o essencial: receitas, despesas, categorias e lançamento por voz. Funciona 100% offline: não tem servidor, conta nem login, e os dados ficam só no aparelho.
 
-**Branch:** `financas-low-features` · **Versão: 1.2** (versionCode 3) · A versão completa (All Features) fica na branch `main`.
+**Branch:** `financas-low-features` · **Versão: 1.7** (versionCode 7) · A versão completa (All Features) fica na branch `main`.
 
 É **outro app** no Android (pacote `br.financas.pais`) e usa um banco de dados próprio (`financas-pais`): pode ser instalado ao lado da versão completa, sem misturar os dados.
 
@@ -14,6 +14,7 @@ Versão simplificada do app de controle financeiro pessoal, pensada para quem qu
 - **Comparar meses:** gráfico do valor acumulado por dia e o top 3 de despesas ou receitas de cada mês.
 - **Categorias em dois níveis:** só **categoria principal** e **subcategoria**. Uma instalação nova começa sem nenhuma categoria. 21 ícones e 13 cores; subcategorias herdam a cor da principal.
 - **Gráfico de rosca** por subcategoria (padrão) ou categoria principal; cada subcategoria mostra o valor gasto no mês.
+- **Visual escuro** (o mesmo da versão completa 5.0), com gráfico de anel fino, lista com os ícones das categorias e animações nos botões, janelas e menus.
 - **Valor com vírgula automática:** os números entram pela direita ("123456" vira 1.234,56).
 - **Lançamento por voz** (sem IA e sem internet) e **widget "Lançar por voz"** na tela inicial do Android.
 - **Backup** em arquivo JSON (menu de três pontinhos › Fazer backup).

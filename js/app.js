@@ -144,9 +144,10 @@ function fillExpenseCategories(selected) {
   const options = activeRoots().map((root) => {
     if (root.kind === 'independent') return h('option', { value: root.id }, root.name);
     const subs = activeChildren(root.id);
+    // Principal ainda sem subcategorias: dá para lançar nela mesma (no formulário e pela voz).
     return subs.length
       ? h('optgroup', { label: root.name }, subs.map((c) => h('option', { value: c.id }, c.name)))
-      : null;
+      : h('option', { value: root.id }, root.name);
   });
   const archived = findCat(selected);
   $('txCat').replaceChildren(
@@ -297,7 +298,12 @@ function fillFromVoice(voice, isExpense) {
   $('txDesc').value = voice.description;
 }
 
-const voiceChoices = () => activeRoots().flatMap((root) => (root.kind === 'independent' ? [root] : activeChildren(root.id)));
+// Na voz entram as subcategorias, as independentes e as principais que ainda não têm subcategoria.
+const voiceChoices = () => activeRoots().flatMap((root) => {
+  if (root.kind === 'independent') return [root];
+  const subs = activeChildren(root.id);
+  return subs.length ? subs : [root];
+});
 
 // Modo rápido: aberto pelo widget da tela inicial, mostra só o cadastro e fecha ao terminar.
 const QUICK = new URLSearchParams(location.search).get('voz') === '1';
@@ -1049,6 +1055,9 @@ function viewBalanco() {
 
 function toggleCard(card, button, cat) {
   const open = card.classList.toggle('open');
+  // 'opening' só durante a abertura: as subcategorias entram em cascata e as barras crescem (só aparência).
+  card.classList.toggle('opening', open);
+  if (open) setTimeout(() => card.classList.remove('opening'), 900);
   button.setAttribute('aria-expanded', String(open));
   button.setAttribute('aria-label', `${open ? 'Recolher' : 'Expandir'} ${cat.name}`);
   if (open) state.expanded.add(cat.id);
@@ -1294,21 +1303,39 @@ function viewCategorias() {
 
   return [
     monthBar(),
-    h('section', { class: 'card donut-card' },
+    h('section', { class: 'card donut-card cat-chart' },
       editPop('chartPop', 'Opções do gráfico',
         h('p', { class: 'pop-title' }, 'Mostrar'),
         chartSeg({ main: 'Categorias', sub: 'Subcategorias' }, state.chart.level, (v) => { state.chart.level = v; }, 'Detalhe do gráfico'),
         h('p', { class: 'pop-title' }, 'Período'),
         periodPicker(state.chart, 'chartDay', 'Período do gráfico')),
-      donutChart(segments, total, period === 'month' ? 'Despesas' : period === 'day' ? shortDate(state.chart.day) : PERIODS[period]),
-      segments.length
-        ? h('div', { class: 'legend', id: 'chartLegend' }, segments.map((s) => h('div', { class: 'legend-row' },
-          h('i', { class: 'key', style: `background:${s.color}` }),
-          h('span', {}, s.name),
-        )))
-        : h('p', { class: 'note' }, emptyText)),
+      chartHead('expense', 'Despesas'),
+      donutChart(segments, total, chartCaption('Total gasto', period, 0), { thin: true }),
+      segments.length ? chartList(segments) : h('p', { class: 'note' }, emptyText)),
     groups.map((g) => categoryCard(g, colorOf(g))),
   ];
+}
+
+// Card do gráfico das categorias (visual escuro): título com ícone, anel fino ao lado do total e, embaixo, a lista
+// com o ícone da categoria (ou bolinha), nome, porcentagem e valor de cada fatia.
+function chartHead(type, title) {
+  return h('div', { class: 'chart-head' },
+    h('span', { class: `badge-icon small ${type}` }, icon(type === 'income' ? 'up' : 'down')),
+    h('span', { class: 'chart-title' }, title));
+}
+
+function chartCaption(label, period, count) {
+  const when = period === 'month' ? label : period === 'day' ? `${label} em ${shortDate(state.chart.day)}` : `${label} · ${PERIODS[period]}`;
+  return count ? `${when} • ${count} ${count === 1 ? 'categoria' : 'categorias'}` : when;
+}
+
+function chartList(segments) {
+  return h('div', { class: 'legend chart-list', id: 'chartLegend' }, segments.map((sg) => h('div', { class: 'legend-row' },
+    // Ícone da categoria (um pouco menor que nos cards); sem ícone, fica a bolinha da cor da fatia.
+    categoryIcon(sg.id, 'cat-icon chart-icon') ?? h('i', { class: 'key', style: `background:${sg.color}` }),
+    h('span', { class: 'legend-name' }, sg.name),
+    h('span', { class: 'legend-value' }, fmtMoney(sg.total)),
+    h('span', { class: 'legend-pct' }, `${Math.round(sg.share * 100)}%`))));
 }
 
 // Painel: categorias
@@ -1729,6 +1756,22 @@ function renderManage() {
 
 const VIEWS = { orcamento: viewOrcamento, categorias: viewCategorias, balanco: viewBalanco };
 
+// Animação de entrada (só aparência): quando a aba muda, a tela ganha 'view-enter' (os cards sobem em cascata e
+// os gráficos se desenham). Nos outros redesenhos (salvar, editar...) a classe sai, para a tela não ficar se mexendo.
+let enterTab = null;
+let enterCats = null;
+let enterTimer;
+function markEnter() {
+  const view = $('view');
+  view.classList.remove('view-enter', 'cats-enter');
+  if (state.tab !== enterTab) view.classList.add('view-enter');
+  else if (state.catView && state.catView !== enterCats) view.classList.add('cats-enter');
+  enterTab = state.tab;
+  enterCats = state.catView;
+  clearTimeout(enterTimer);
+  enterTimer = setTimeout(() => view.classList.remove('view-enter', 'cats-enter'), 1600);
+}
+
 function render() {
   hideTooltip();
   const focused = document.activeElement?.id;
@@ -1743,6 +1786,7 @@ function render() {
     else $(id).removeAttribute('aria-current');
   }
   $('view').replaceChildren(...VIEWS[state.tab]().flat().filter(Boolean));
+  markEnter();
   wireMonthStrip();
   renderManage();
   if ($('histDialog').open) renderHistEdit();
