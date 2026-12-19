@@ -2,7 +2,7 @@
 
 App de controle financeiro pessoal para Android (APK) e navegador (PWA): receitas, despesas, categorias com ícones, orçamento mensal e lançamento por voz. Funciona 100% offline: não tem servidor, conta nem login, e os dados ficam só no aparelho.
 
-**Versão atual: 5.0.1** (versionCode 50, nome no celular "Finanças normal"), com visual escuro e categorias sem mães · Há também uma versão simplificada, a **Low Features**, na branch `financas-low-features`.
+**Versão atual: 5.0.2** (versionCode 51), com visual escuro e categorias sem mães · Há também uma versão simplificada, a **Low Features**, na branch `financas-low-features`.
 
 ## Funcionalidades
 
