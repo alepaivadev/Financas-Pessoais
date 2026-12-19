@@ -2,7 +2,7 @@ import * as db from './db.js';
 import { CATEGORY_COLORS, categoryColor, categoryIcon, fileGlyph, registerCategories } from './category-icons.js';
 import { COLOR_PALETTE, DEFAULT_ICON, DEFAULT_INCOME_ICON, drawIcon, ICON_LIBRARY, iconInfo, INCOME_COLOR, INCOME_ICONS, PICKER_ICONS } from './icon-library.js';
 import { parseVoice } from './voice.js';
-import { PAIS } from './edition.js';
+import { FLAT, PAIS } from './edition.js';
 import { childrenOf, makeCategory, nextOrder, rootsOf } from './categories.js';
 import { donutChart, hideTooltip, lineChart } from './charts.js';
 import {
@@ -38,6 +38,7 @@ const KIND_LABELS = { main: 'Principal', sub: 'Subcategoria', independent: 'Inde
 
 const ICONS = {
   up: 'M12 19V5M6 11l6-6 6 6',
+  trend: 'M3 17l6-6 4 4 8-8M15 7h6v6', // linha subindo: título do card do Balanço
   down: 'M12 5v14M6 13l6 6 6-6',
   chevron: 'M6 9l6 6 6-6',
   prev: 'M15 6l-6 6 6 6',
@@ -1106,6 +1107,8 @@ async function restoreBackup(file) {
   try {
     await db.replaceAll(data);
     await reload();
+    // Backup de antes da 5.0 (com mães): já entra sem elas, sem esperar o app abrir de novo.
+    if (FLAT && await flattenCategories()) await reload();
     render();
     toast('Backup restaurado.');
   } catch (error) {
@@ -1175,20 +1178,27 @@ function viewBalanco() {
     ['expense', 'Despesas', expenseSum, 'var(--expense)'],
   ].filter(([, , v]) => v > 0).map(([id, name, total, color]) => ({ id, name, total, share: total / moved, color }));
   const result = incomeSum - expenseSum;
-  const donut = donutChart(balSegments, result, `Balanço ${suffix}`);
+  // Mesmo estilo do card de categorias: anel fino à esquerda com o balanço ao lado e a lista de Receitas e Despesas.
+  const donut = donutChart(balSegments, result, `Balanço ${suffix}`, { thin: true });
   donut.classList.add('balance-donut');
   if (result < 0) donut.classList.add('negative');
 
   return [
     monthBar(),
-    h('section', { class: 'card donut-card', id: 'balanceCard' },
+    h('section', { class: 'card donut-card cat-chart balance-chart', id: 'balanceCard' },
       editPop('balPop', 'Período do balanço',
         h('p', { class: 'pop-title' }, 'Período'),
         periodPicker(state.bal, 'balDay', 'Período do balanço')),
+      h('div', { class: 'chart-head' },
+        h('span', { class: 'chart-head-icon' }, icon('trend')),
+        h('span', { class: 'chart-title' }, 'Balanço')),
       donut,
-      h('div', { class: 'legend', id: 'balanceLegend' },
-        h('div', { class: 'legend-row' }, h('i', { class: 'key', style: 'background:var(--income)' }), h('span', {}, 'Receitas')),
-        h('div', { class: 'legend-row' }, h('i', { class: 'key', style: 'background:var(--expense)' }), h('span', {}, 'Despesas')))),
+      h('div', { class: 'legend chart-list', id: 'balanceLegend' },
+        [['income', 'Receitas', incomeSum], ['expense', 'Despesas', expenseSum]].map(([type, name, value]) => h('div', { class: `legend-row ${type}` },
+          h('i', { class: 'key', style: `background:var(--${type})` }),
+          h('span', { class: 'legend-name' }, name),
+          h('span', { class: 'legend-value' }, fmtMoney(value)),
+          h('span', { class: 'legend-pct' }, `${moved ? Math.round((value / moved) * 100) : 0}%`))))),
     catViewSwitch(),
     state.catView ? h('div', { class: 'cat-panel', id: 'catPanel' }, ...viewCategorias(true).flat().filter(Boolean)) : null,
     h('section', { class: 'card hero' },
@@ -1223,6 +1233,9 @@ function viewBalanco() {
 
 function toggleCard(card, button, cat) {
   const open = card.classList.toggle('open');
+  // 'opening' só durante a abertura: as subcategorias entram em cascata e as barras crescem (só aparência).
+  card.classList.toggle('opening', open);
+  if (open) setTimeout(() => card.classList.remove('opening'), 900);
   button.setAttribute('aria-expanded', String(open));
   button.setAttribute('aria-label', `${open ? 'Recolher' : 'Expandir'} ${cat.name}`);
   if (open) state.expanded.add(cat.id);
@@ -1256,7 +1269,8 @@ function categoryCard(group, color) {
     categoryIcon(cat.id) ?? h('i', { class: 'key', style: `background:${color}` }),
     h('h2', { class: 'cat-title' }, cat.name),
     h('span', { class: 'cat-total' }, fmtMoney(total),
-      committed ? h('span', { class: 'cat-committed', 'aria-label': `mais ${fmtMoney(committed)} em despesas futuras` }, `+${fmtMoney(committed)} comprometido`) : null),
+      committed ? h('span', { class: 'cat-committed', 'aria-label': `mais ${fmtMoney(committed)} em despesas futuras` }, `+${fmtMoney(committed)} comprometido`) : null,
+      catBudgetBar(cat, total)),
     arrow));
   if (hasChildren) {
     card.append(h('div', { class: 'cat-body', id: bodyId }, h('div', {}, children.map((c) => subRow(c)))));
@@ -1264,9 +1278,27 @@ function categoryCard(group, color) {
   return card;
 }
 
+// Barrinha do orçamento no card da categoria (só All Features), embaixo do valor gasto, à direita. A principal soma
+// o orçamento das subcategorias; o comprometido em despesas futuras enche a barra como nas subcategorias (mais claro).
+// Verde até o orçamento; passou, rosa avermelhado. Sem orçamento, sem barra.
+function catBudgetBar(cat, total) {
+  if (PAIS) return null;
+  const budget = cat.kind === 'main'
+    ? activeChildren(cat.id).reduce((sum, c) => sum + (budgetOf(c) ?? 0), 0)
+    : (budgetOf(cat) ?? 0);
+  if (!budget) return null;
+  const committed = committedOf(cat);
+  const spentW = Math.min((total / budget) * 100, 100);
+  const pct = ((total + committed) / budget) * 100;
+  return h('span', { class: `cat-bar ${pct > 100 ? 'over' : ''}`, role: 'img', 'aria-label': `${Math.round(pct)}% do orçamento usado` },
+    h('span', { class: 'cat-bar-fill', style: `width:${spentW}%` }),
+    committed ? h('span', { class: 'cat-bar-fill committed', style: `left:${spentW}%;width:${Math.max(0, Math.min(pct, 100) - spentW)}%` }) : null);
+}
+
 // Barra do orçamento. O comprometido em despesas futuras do mês enche a barra como se já tivesse sido gasto.
 // A cor e a porcentagem já contam o comprometido: verde até 70%, laranja de 70% a 100%, vermelho acima.
-function budgetBar(spent, budget, committed = 0) {
+// note: false tira a linha "+R$ X comprometido" embaixo da barra (a janela da subcategoria já mostra o comprometido).
+function budgetBar(spent, budget, committed = 0, note = true) {
   if (!budget) {
     return h('span', { class: 'sub-bar none' },
       h('span', { class: 'sub-pct' }, 'Sem orçamento'),
@@ -1285,7 +1317,7 @@ function budgetBar(spent, budget, committed = 0) {
     h('span', { class: 'sub-track' },
       h('span', { class: 'sub-fill', style: `width:${spentW}%` }),
       committed ? h('span', { class: 'sub-fill committed', style: `left:${spentW}%;width:${Math.max(0, Math.min(pct, 100) - spentW)}%` }) : null),
-    committed ? h('span', { class: 'sub-committed-note' }, `+${fmtMoney(committed)} comprometido`) : null);
+    committed && note ? h('span', { class: 'sub-committed-note' }, `+${fmtMoney(committed)} comprometido`) : null);
 }
 
 // Despesas da subcategoria no mês, com valor e detalhes.
@@ -1315,9 +1347,9 @@ function openSubDialog(cat, total) {
       h('p', { class: 'sub-summary-label' }, `Total gasto em ${monthLabel(state.month)}`),
       h('p', { class: 'sub-summary-value', id: 'subTotal' }, fmtMoney(total)),
       committed ? h('p', { class: 'sub-summary-committed', id: 'subCommitted' }, `+${fmtMoney(committed)} comprometido em despesas futuras`) : null,
-      budget ? h('div', { class: 'sub-summary-budget' }, budgetBar(total, budget, committed),
-        h('span', {}, budgetIsReference(cat) ? `Orçamento: ${fmtMoney(budget)} (referência: ${monthLabel(state.currentMonth)})` : `Orçamento: ${fmtMoney(budget)}`),
-        h('span', {}, budget - total - committed >= 0 ? `Livre: ${fmtMoney(budget - total - committed)}` : `Passa ${fmtMoney(total + committed - budget)} do orçamento`)) : null),
+      // Só o essencial: a barra e o valor do orçamento (o comprometido já aparece uma vez acima).
+      budget ? h('div', { class: 'sub-summary-budget' }, budgetBar(total, budget, committed, false),
+        h('span', {}, budgetIsReference(cat) ? `Orçamento: ${fmtMoney(budget)} (referência: ${monthLabel(state.currentMonth)})` : `Orçamento: ${fmtMoney(budget)}`)) : null),
     planned.length ? h('h3', { class: 'sub-list-title' }, 'Despesas futuras') : null,
     planned.length ? h('ul', { class: 'sub-txs' }, planned.map((p) => h('li', { class: 'sub-tx planned' },
       h('span', { class: 'sub-tx-main' },
@@ -1449,7 +1481,9 @@ function openNewCategory(preset) {
 
 const welcomeCard = () => h('section', { class: 'card welcome-card' },
   h('h2', {}, 'Crie suas categorias'),
-  h('p', { class: 'note' }, 'Comece com uma categoria principal (por exemplo, Casa) e depois crie as subcategorias dentro dela (Aluguel, Luz, Internet). As subcategorias usam a mesma cor da principal.'),
+  h('p', { class: 'note' }, FLAT
+    ? 'Crie uma categoria para cada tipo de gasto (por exemplo, Mercado, Aluguel, Transporte). Cada uma tem a sua cor e o seu ícone.'
+    : 'Comece com uma categoria principal (por exemplo, Casa) e depois crie as subcategorias dentro dela (Aluguel, Luz, Internet). As subcategorias usam a mesma cor da principal.'),
   h('button', { class: 'btn primary', type: 'button', id: 'welcomeNew', onClick: () => openNewCategory() }, '+ Nova categoria'));
 
 // embedded: dentro do Balanço, sem a faixa do mês e sem os botões, que já estão lá.
@@ -1462,7 +1496,7 @@ function viewCategorias(embedded = false) {
 
   const period = effectivePeriod(state.chart);
   const txs = chartTxs(period, state.chart.day);
-  const segments = state.chart.level === 'sub'
+  const segments = FLAT ? flatSegments(txs) : state.chart.level === 'sub'
     ? subSegments(txs)
     : donutSegments(categoryTotals(txs, null, state.cats), rootCount).map(fixedColor);
   const total = txs.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amountCents, 0);
@@ -1475,21 +1509,60 @@ function viewCategorias(embedded = false) {
 
   return [
     ...head,
-    h('section', { class: 'card donut-card' },
+    h('section', { class: 'card donut-card cat-chart' },
       editPop('chartPop', 'Opções do gráfico',
-        h('p', { class: 'pop-title' }, 'Mostrar'),
-        chartSeg({ main: 'Categorias', sub: 'Subcategorias' }, state.chart.level, (v) => { state.chart.level = v; }, 'Detalhe do gráfico'),
+        // Sem mães, não há o que escolher em "Mostrar".
+        FLAT ? null : h('p', { class: 'pop-title' }, 'Mostrar'),
+        FLAT ? null : chartSeg({ main: 'Categorias', sub: 'Subcategorias' }, state.chart.level, (v) => { state.chart.level = v; }, 'Detalhe do gráfico'),
         h('p', { class: 'pop-title' }, 'Período'),
         periodPicker(state.chart, 'chartDay', 'Período do gráfico')),
-      donutChart(segments, total, period === 'month' ? 'Despesas' : period === 'day' ? shortDate(state.chart.day) : PERIODS[period]),
-      segments.length
-        ? h('div', { class: 'legend', id: 'chartLegend' }, segments.map((s) => h('div', { class: 'legend-row' },
-          h('i', { class: 'key', style: `background:${s.color}` }),
-          h('span', {}, s.name),
-        )))
-        : h('p', { class: 'note' }, emptyText)),
-    groups.map((g) => categoryCard(g, colorOf(g))),
+      chartHead('expense', 'Despesas'),
+      // Sem mães, só "Total gasto" (sem o número de categorias).
+      donutChart(segments, total, chartCaption('Total gasto', period, FLAT ? 0 : segments.length), { thin: true }),
+      segments.length ? chartList(segments, FLAT && period === 'month') : h('p', { class: 'note' }, emptyText)),
+    // Sem mães, a lista do gráfico já é a lista das categorias (com a barrinha e o toque que abre as despesas).
+    FLAT ? null : groups.map((g) => categoryCard(g, colorOf(g))),
   ];
+}
+
+// Card do gráfico das categorias (visual escuro): título com ícone, anel fino ao lado do total e, embaixo, a lista
+// com o ícone da categoria (ou bolinha), nome, porcentagem e valor de cada fatia.
+function chartHead(type, title) {
+  return h('div', { class: 'chart-head' },
+    h('span', { class: `badge-icon small ${type}` }, icon(type === 'income' ? 'up' : 'down')),
+    h('span', { class: 'chart-title' }, title));
+}
+
+function chartCaption(label, period, count) {
+  const when = period === 'month' ? label : period === 'day' ? `${label} em ${shortDate(state.chart.day)}` : `${label} · ${PERIODS[period]}`;
+  return count ? `${when} • ${count} ${count === 1 ? 'categoria' : 'categorias'}` : when;
+}
+
+// bars (edição sem mães, período do mês): barrinha do orçamento embaixo do valor e toque na linha abre as despesas.
+function chartList(segments, bars = false) {
+  return h('div', { class: 'legend chart-list', id: 'chartLegend' }, segments.map((sg) => {
+    const cat = bars ? findCat(sg.id) : null;
+    return h(cat ? 'button' : 'div', {
+      class: 'legend-row', ...(cat ? { type: 'button', 'data-sub': cat.id, 'aria-haspopup': 'dialog', 'aria-label': `${cat.name}: ver despesas do mês`, onClick: () => openSubDialog(cat, sg.total) } : {}),
+    },
+    // Ícone da categoria (um pouco menor que nos cards); sem ícone, fica a bolinha da cor da fatia.
+    categoryIcon(sg.id, 'cat-icon chart-icon') ?? h('i', { class: 'key', style: `background:${sg.color}` }),
+    h('span', { class: 'legend-name' }, sg.name),
+    h('span', { class: 'legend-value' }, fmtMoney(sg.total)),
+    h('span', { class: 'legend-pct' }, `${Math.round(sg.share * 100)}%`),
+    cat ? catBudgetBar(cat, sg.total) : null);
+  }));
+}
+
+// Fatias da edição sem mães: todas as categorias com gasto, da maior para a menor, cada uma com a sua cor.
+function flatSegments(txs) {
+  const spent = new Map();
+  for (const t of txs) if (t.type === 'expense') spent.set(t.categoryId, (spent.get(t.categoryId) ?? 0) + t.amountCents);
+  const sum = [...spent.values()].reduce((a, b) => a + b, 0);
+  return [...spent].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([id, total], i) => ({
+    id, name: findCat(id)?.name ?? 'Sem categoria', total, share: total / sum,
+    color: CATEGORY_COLORS[id] ?? findCat(id)?.color ?? `var(--series-${(i % 8) + 1})`,
+  }));
 }
 
 // Botões Despesas e Receitas no Balanço: tocar abre as categorias daquele tipo logo abaixo; tocar de novo
@@ -1582,16 +1655,13 @@ function viewIncomeCategorias() {
       h('button', { class: 'btn primary', type: 'button', id: 'welcomeNewIncome', onClick: () => openNewCategory({ kind: 'income' }) }, '+ Nova categoria de receita'))];
   }
   return [
-    h('section', { class: 'card donut-card income-donut' },
+    h('section', { class: 'card donut-card income-donut cat-chart' },
       editPop('chartPop', 'Opções do gráfico',
         h('p', { class: 'pop-title' }, 'Período'),
         periodPicker(state.chart, 'chartDay', 'Período do gráfico')),
-      donutChart(segments, total, period === 'month' ? 'Receitas' : period === 'day' ? shortDate(state.chart.day) : PERIODS[period]),
-      segments.length
-        ? h('div', { class: 'legend', id: 'chartLegend' }, segments.map((sg) => h('div', { class: 'legend-row' },
-          h('i', { class: 'key', style: `background:${sg.color}` }),
-          h('span', {}, sg.name))))
-        : h('p', { class: 'note' }, emptyText)),
+      chartHead('income', 'Receitas'),
+      donutChart(segments, total, chartCaption('Total recebido', period, segments.length), { thin: true }),
+      segments.length ? chartList(segments) : h('p', { class: 'note' }, emptyText)),
     ...cards,
   ];
 }
@@ -1643,7 +1713,7 @@ function closeParentPicker() {
 }
 
 const selectedKind = () => $('catForm').elements.catKind.value;
-const formKind = () => (catContext?.income ? 'income' : catContext?.cat?.kind ?? selectedKind());
+const formKind = () => (catContext?.income ? 'income' : catContext?.cat?.kind ?? (FLAT ? 'independent' : selectedKind()));
 const FALLBACK_COLOR = '#475569';
 
 // Cor que o ícone vai ter: subcategoria herda a da principal escolhida; as outras usam a cor marcada.
@@ -1732,7 +1802,7 @@ function openCatForm(cat = null, preset = {}) {
   $('catTitle').textContent = income
     ? (cat ? 'Editar categoria de receita' : 'Nova categoria de receita')
     : cat ? 'Editar categoria' : preset.kind === 'sub' ? 'Nova subcategoria' : 'Nova categoria';
-  $('catKindField').hidden = !!cat || income;
+  $('catKindField').hidden = !!cat || income || FLAT;
   $('catName').value = cat?.name ?? '';
   $('catError').textContent = '';
   fillParents(cat?.parentId ?? preset.parentId);
@@ -2165,6 +2235,23 @@ function renderManage() {
 
 const VIEWS = { orcamento: viewOrcamento, categorias: viewCategorias, balanco: viewBalanco, previsoes: viewPrevisoes };
 
+// Animação de entrada (só aparência): quando a aba muda, a tela ganha 'view-enter' (os cards sobem em cascata e
+// os gráficos se desenham); quando abrem as categorias de despesas ou de receitas, 'cats-enter'. Nos outros
+// redesenhos (salvar, editar...) a classe sai, para a tela não ficar se mexendo a cada toque.
+let enterTab = null;
+let enterCats = null;
+let enterTimer;
+function markEnter() {
+  const view = $('view');
+  view.classList.remove('view-enter', 'cats-enter');
+  if (state.tab !== enterTab) view.classList.add('view-enter');
+  else if (state.catView && state.catView !== enterCats) view.classList.add('cats-enter');
+  enterTab = state.tab;
+  enterCats = state.catView;
+  clearTimeout(enterTimer);
+  enterTimer = setTimeout(() => view.classList.remove('view-enter', 'cats-enter'), 1600);
+}
+
 function render() {
   hideTooltip();
   const focused = document.activeElement?.id;
@@ -2180,6 +2267,7 @@ function render() {
     else $(id).removeAttribute('aria-current');
   }
   $('view').replaceChildren(...VIEWS[state.tab]().flat().filter(Boolean));
+  markEnter();
   wireMonthStrip();
   renderManage();
   if ($('histDialog').open) renderHistEdit();
@@ -2342,6 +2430,49 @@ function bindEvents() {
 // Desde 22/11 toda categoria é principal ou subcategoria. Uma categoria independente antiga (ex.: Emergência)
 // vira uma principal com o mesmo nome, cor e ícone, e ela mesma passa a ser a subcategoria de dentro:
 // mantém o id, então lançamentos, orçamentos e despesas futuras continuam apontando para ela sem mudar nada.
+// Edição sem mães (FLAT): cada subcategoria vira uma categoria sozinha, com o mesmo id (lançamentos, orçamentos e
+// despesas futuras continuam ligados), o próprio ícone e uma cor própria (a primeira herda a da principal). A
+// principal que só agrupava sai; se tinha algo apontando direto para ela, fica como categoria também.
+async function flattenCategories() {
+  const mains = state.cats.filter((c) => c.kind === 'main');
+  const subs = state.cats.filter((c) => c.kind === 'sub');
+  if (!mains.length && !subs.length) return false;
+  const used = new Set(state.cats.filter((c) => c.kind === 'independent').map((c) => c.color ?? categoryColor(c.id)));
+  const freeColor = () => {
+    const pick = COLOR_PALETTE.find(([color]) => !used.has(color))?.[0] ?? COLOR_PALETTE[used.size % COLOR_PALETTE.length][0];
+    used.add(pick);
+    return pick;
+  };
+  const referenced = new Set([...state.txs, ...state.budgets, ...state.planned].map((r) => r.categoryId));
+  const roots = rootsOf(state.cats);
+  const changes = [];
+  const removedIds = [];
+  let order = 0;
+  for (const root of roots) {
+    if (root.kind !== 'main') { changes.push({ ...root, order: order++ }); continue; }
+    const mainColor = root.color ?? CATEGORY_COLORS[root.id] ?? categoryColor(root.id) ?? null;
+    childrenOf(state.cats, root.id).forEach((sub, i) => {
+      const color = i === 0 && mainColor && !used.has(mainColor) ? mainColor : freeColor();
+      used.add(color);
+      const flat = { ...sub, kind: 'independent', parentId: null, order: order++, color };
+      if (!flat.icon && !fileGlyph(sub.id)) flat.icon = root.icon ?? fileGlyph(root.id) ?? DEFAULT_ICON;
+      changes.push(flat);
+    });
+    if (!childrenOf(state.cats, root.id).length || referenced.has(root.id)) {
+      changes.push({ ...root, kind: 'independent', order: order++, color: mainColor ?? freeColor(), icon: root.icon ?? fileGlyph(root.id) ?? DEFAULT_ICON });
+    } else {
+      removedIds.push(root.id);
+    }
+  }
+  // Subcategoria órfã (principal que não existe mais) também vira categoria sozinha.
+  for (const sub of subs) {
+    if (!roots.some((r) => r.id === sub.parentId)) changes.push({ ...sub, kind: 'independent', parentId: null, order: order++, color: freeColor() });
+  }
+  await db.putCategories(changes);
+  if (removedIds.length) await db.removeCategories({ archived: [], removedIds, budgetIds: [], plannedIds: [] });
+  return true;
+}
+
 async function convertIndependents() {
   const olds = state.cats.filter((c) => c.kind === 'independent');
   if (!olds.length) return false;
@@ -2381,7 +2512,7 @@ async function start() {
   }
   try {
     await reload();
-    if (await convertIndependents()) await reload();
+    if (await (FLAT ? flattenCategories() : convertIndependents())) await reload();
     if (await carryBudgets()) await reload();
     render();
     if (QUICK) startVoice();

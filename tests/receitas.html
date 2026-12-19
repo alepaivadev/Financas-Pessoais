@@ -70,7 +70,7 @@
       const r1 = $('catViewExpense').getBoundingClientRect(); const r2 = $('catViewIncome').getBoundingClientRect();
       check(Math.abs(r1.top - r2.top) < 2 && r2.left > r1.left, 'botões lado a lado, logo abaixo da rosca do balanço');
       check($('balanceCard').getBoundingClientRect().bottom <= r1.top, 'botões abaixo da rosca do balanço');
-      check(!!$('catPanel')?.querySelector('.donut') && !!$('catPanel').querySelector('[data-category="despesas-fixas"]'), 'Despesas continua com o gráfico e os cards');
+      check(!!$('catPanel')?.querySelector('.donut') && !$('catPanel').querySelector('.cat-card'), 'Despesas continua com o gráfico, sem os cards das mães');
 
       $('tabBalanco').click();
       await wait(100);

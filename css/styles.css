@@ -1,53 +1,43 @@
+/* Visual escuro: sempre escuro (não segue o tema do celular). Fundo quase preto, cards grafite com borda fina
+   translúcida, verde-limão para a ação principal, receitas em verde e despesas em rosa avermelhado. */
 :root {
-  color-scheme: light;
-  --page: #f9f9f7;
-  --surface: #fcfcfb;
-  --ink: #0b0b0b;
-  --ink-2: #52514e;
-  --muted: #898781;
-  --grid: #e1e0d9;
-  --axis: #c3c2b7;
-  --border: rgba(11, 11, 11, .1);
-  --wash: rgba(11, 11, 11, .04);
-  --accent: #256abf;
-  --income: #006300;
-  --income-fill: #0ca30c;
-  --expense: #b92f2f;
-  --expense-fill: #d03b3b;
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #eda100;
-  --series-5: #e87ba4;
-  --series-6: #008300;
-  --series-7: #6250d6;
-  --series-8: #e34948;
-  --tabbar-h: 62px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --ink: #f0efec;
-    --ink-2: #c3c2b7;
-    --grid: #2c2c2a;
-    --axis: #383835;
-    --border: rgba(255, 255, 255, .1);
-    --wash: rgba(255, 255, 255, .06);
-    --income: #0ca30c;
-    --expense: #e66767;
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #c98500;
-    --series-5: #d55181;
-    --series-6: #008300;
-    --series-7: #9085e9;
-    --series-8: #e66767;
-  }
+  color-scheme: dark;
+  --page: #09090b;
+  --surface: #18181b;
+  --surface-2: #27272a;
+  --ink: #fafafa;
+  --ink-2: rgba(255, 255, 255, .7);
+  --muted: rgba(255, 255, 255, .45);
+  --grid: rgba(255, 255, 255, .08);
+  --axis: rgba(255, 255, 255, .16);
+  --border: rgba(255, 255, 255, .1);
+  --wash: rgba(255, 255, 255, .06);
+  --lime: #4ade80;
+  --lime-ink: #09090b;
+  --pink: #fc94a6;
+  --yellow: #ffec7e;
+  --blue: #a3bfff;
+  --accent: #4ade80;
+  --accent-soft: rgba(74, 222, 128, .12);
+  --accent-strong: #4ade80;
+  --income: #4ade80;
+  --income-fill: #4ade80;
+  --expense: #ff5c7a;
+  --expense-fill: #ff5c7a;
+  --series-1: #a3bfff;
+  --series-2: #fc94a6;
+  --series-3: #4ade80;
+  --series-4: #ffec7e;
+  --series-5: #c4a7ff;
+  --series-6: #7ee8c8;
+  --series-7: #ffb27e;
+  --series-8: #e4e4e7;
+  --shadow: none;
+  --shadow-up: 0 16px 40px rgba(0, 0, 0, .6);
+  --radius-card: 24px;
+  --radius-ctrl: 999px;
+  --tabbar-h: 68px;
+  font-family: Geist, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 /* Fonte do título "Finanças" (Fraunces, SIL Open Font License, ver css/fonts/fraunces-OFL.txt). Vai dentro do app: o APK não usa internet. */
@@ -823,3 +813,562 @@ html, body, dialog, #cmpBody, #subBody, #payBody, #manageBody, #histBody, #typeB
 .cat-panel { display: flex; flex-direction: column; gap: 16px; animation: enter .16s ease-out; }
 /* O lápis do Gerenciar fica ao lado do botão +, que também está no Balanço. */
 .fab-manage { transform: translateX(-68px); }
+
+/* ============================================================================================================
+   Visual atualizado: camada de componentes. Só aparência (cores, espaços, raios, sombras e movimento); a lógica e
+   os ids/classes usados pelo app continuam os mesmos.
+   ============================================================================================================ */
+body { font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+h2 { font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
+.hero-value, .tile-value, .tx-value, .cat-total, .donut-center strong, .planned-value, .sub-tx-value, .zoom-value,
+.forecast-balance-value, .hero-projected-value, .sub-summary-value, .cmp-total strong, .pay-value { font-variant-numeric: tabular-nums; }
+
+/* Topo: vidro fosco, sem linha dura */
+.top {
+  min-height: calc(56px + env(safe-area-inset-top, 0px));
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 24px 8px;
+  /* Sem backdrop-filter aqui: ele prenderia a barra de abas (fixa, dentro do topo) no próprio topo. */
+  background: var(--page);
+  border-bottom: 1px solid transparent;
+}
+.brand { font-size: 22px; letter-spacing: -.01em; }
+
+.main { gap: 16px; padding-top: 16px; }
+
+/* Cards: superfície branca com sombra suave (sem borda no claro) */
+.card { border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; box-shadow: var(--shadow); }
+
+/* Cards que controlam o próprio espaçamento por dentro */
+.cat-card { padding: 0; }
+.budget-card { padding-block: 4px; }
+/* O topo fica acima das setinhas dos cards ao rolar a tela */
+.top { z-index: 25; }
+
+/* Mês e Comparar */
+.month { gap: 4px; }
+.month-label-btn { padding: 4px 12px; border-radius: 12px; }
+.compare-btn {
+  margin-top: 4px; padding: 6px 16px; min-height: 32px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700;
+}
+@media (prefers-color-scheme: dark) { .compare-btn { box-shadow: none; } }
+.month-strip { padding-block: 8px; border-radius: 20px; border-color: transparent; box-shadow: var(--shadow); }
+.month-chip { border-radius: 14px; }
+.month-chip.selected { background: var(--accent); color: #fff; }
+.month-chip.selected .month-chip-year { color: rgba(255, 255, 255, .75); }
+
+/* Rosca do balanço: centro forte, legenda em pílulas */
+.donut-card { gap: 16px; padding: 24px 16px 16px; }
+.donut { width: 216px; }
+.donut-center span { font-size: 13px; color: var(--ink-2); }
+.donut-center strong { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.legend { gap: 8px; }
+.legend-row { padding: 4px 12px; border-radius: 999px; background: var(--wash); font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.key { width: 8px; height: 8px; border-radius: 50%; }
+
+/* Saldo do mês: o ponto principal da tela */
+.hero {
+  padding: 24px 16px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--accent-soft), transparent 70%),
+    var(--surface);
+}
+.hero-label { font-size: 13px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-2); }
+.hero-value { margin-top: 4px; font-size: clamp(40px, 11vw, 48px); font-weight: 700; letter-spacing: -.03em; }
+.hero-row { gap: 4px; }
+.hero-projected { opacity: .42; }
+.hero-projected-value { font-size: 20px; font-weight: 700; }
+.hero-projected-label { font-size: 12px; }
+
+/* Caixinhas Receitas/Despesas */
+.tiles { gap: 12px; }
+.tile { gap: 8px; padding: 16px 12px; }
+.tile-label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.tile-value { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+button.tile:hover { background: var(--surface); filter: brightness(.985); }
+.badge-icon { width: 40px; height: 40px; border-radius: 50%; }
+.badge-icon.small { width: 28px; height: 28px; }
+.badge-icon.income { background: color-mix(in srgb, var(--income-fill) 14%, transparent); }
+.badge-icon.expense { background: color-mix(in srgb, var(--expense-fill) 12%, transparent); }
+#tile-income .tile-value { color: var(--income); }
+#tile-expense .tile-value { color: var(--expense); }
+
+/* Controles segmentados (Despesas/Receitas, períodos): pílulas */
+.seg { gap: 4px; padding: 4px; border-radius: 999px; background: var(--wash); }
+.seg button { min-height: 36px; padding: 6px 16px; border-radius: 999px; font-weight: 500; transition: background-color .18s, color .18s, box-shadow .18s; }
+.seg button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 4px 12px rgba(37, 64, 140, .08); }
+.cat-switch { width: 100%; }
+.cat-switch button { min-height: 44px; font-size: 15px; }
+.cat-switch button[aria-selected="true"] { background: var(--accent); color: #fff; box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, .2); }
+.chart-seg button { min-height: 32px; }
+
+/* Histórico */
+.hist-head { margin: -4px 0 8px; }
+.tx-list { margin: 0 -8px; }
+.tx-row { gap: 12px; padding: 12px 8px; border-radius: 16px; }
+.tx-list li + li { border-top: 1px solid var(--grid); }
+.tx-name { font-weight: 500; }
+.tx-meta, .tx-desc { font-size: 13px; }
+.tx-value { font-weight: 700; }
+.tx-row .cat-icon { width: 40px; height: 40px; }
+.empty { padding: 32px 16px; color: var(--muted); }
+
+/* Categorias */
+.cat-panel { gap: 12px; }
+.cat-card { border-radius: 20px; }
+.cat-head { min-height: 64px; padding: 8px 8px 8px 16px; gap: 12px; }
+.cat-title { font-weight: 700; }
+.cat-total { font-weight: 700; }
+.sub-row { padding: 12px 16px 12px 40px; }
+.sub-track { height: 6px; background: var(--wash); }
+.sub-bar.low .sub-fill { background: #22c55e; }
+.sub-bar.mid .sub-fill { background: #f59e0b; }
+.sub-bar.high .sub-fill { background: #ef4444; }
+.sub-bar.low .sub-pct { color: var(--income); }
+.sub-bar.mid .sub-pct { color: #d97706; }
+.sub-bar.high .sub-pct { color: var(--expense); }
+
+/* Botões */
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--radius-ctrl); border-color: var(--border); font-weight: 600; }
+.btn.primary, .btn.voice, .btn.income, .btn.expense, .btn.danger { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 4px 12px rgba(15, 23, 42, .12); }
+.btn.primary, .btn.voice { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 6px 16px color-mix(in srgb, var(--accent) 30%, transparent); }
+.btn.income { background: #16a34a; }
+.icon-btn { width: 40px; height: 40px; border-radius: 12px; }
+.chip { min-height: 32px; border-radius: 999px; }
+.chip.on { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+
+/* Campos */
+input:not([type="radio"]):not([type="checkbox"]), select, textarea {
+  min-height: 48px; padding: 12px 14px; border-radius: var(--radius-ctrl);
+  background: var(--page); border: 1px solid transparent; transition: border-color .16s, box-shadow .16s, background-color .16s;
+}
+input:not([type="radio"]):not([type="checkbox"]):focus, select:focus, textarea:focus {
+  outline: none; background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.field { font-size: 13px; font-weight: 600; }
+.field input, .field select, .field textarea { margin-top: 8px; }
+.cat-select { min-height: 52px; padding: 8px 14px; border: 1px solid transparent; border-radius: 16px; background: var(--page); }
+.cat-select.open { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.cat-picker { padding: 8px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); border-color: var(--border); }
+.cat-option { min-height: 48px; border-radius: 14px; }
+.cat-option.selected { background: var(--accent-soft); }
+.budget-top input { min-height: 40px; }
+.budget-value { min-height: 40px; border-radius: 12px; }
+
+/* Janelas: cantos maiores e sombra; no celular sobem de baixo (bottom sheet), perto do polegar */
+dialog { padding: 24px; border: 0; border-radius: 28px; box-shadow: var(--shadow-up); }
+dialog::backdrop { background: rgba(8, 12, 22, .5); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.dialog-head { margin-bottom: 16px; }
+.dialog-actions { gap: 8px; margin-top: 8px; }
+dialog form { gap: 16px; }
+.sub-summary, .cmp-total, .zoom-infos { border-radius: 20px; }
+.hist-menu, .pop-menu { border: 0; border-radius: 20px; box-shadow: var(--shadow-up); padding: 8px; }
+.hist-menu button { min-height: 44px; border-radius: 12px; }
+
+@media (max-width: 760px) {
+  dialog:not(.planned-zoom) {
+    width: 100%; max-width: 100%; margin: auto 0 0; padding: 32px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+    border-radius: 28px 28px 0 0; max-height: calc(100dvh - 24px);
+  }
+  dialog:not(.planned-zoom)::before {
+    content: ""; position: absolute; top: 10px; left: 50%; width: 40px; height: 4px; margin-left: -20px;
+    border-radius: 99px; background: var(--axis);
+  }
+  dialog:not(.planned-zoom)[open] { animation: sheet-up .28s cubic-bezier(.2, .8, .2, 1); }
+  dialog.wide { width: 100%; padding: 32px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  #subDialog, #cmpDialog, #histDialog, #typeDialog { width: 100%; max-height: calc(100dvh - 24px); }
+}
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
+/* Modo rápido do widget: a janela continua no meio da tela, por cima da tela inicial */
+html.quick dialog:not(.planned-zoom) { margin: auto; width: min(420px, calc(100vw - 32px)); border-radius: 28px; padding-bottom: 24px; }
+html.quick dialog:not(.planned-zoom)::before { display: none; }
+
+/* Avisos */
+.toast { padding: 12px 16px; border-radius: 16px; box-shadow: var(--shadow-up); font-weight: 500; }
+.tooltip { border: 0; border-radius: 12px; box-shadow: var(--shadow-up); }
+
+/* Botão + flutuante: quadrado arredondado azul com brilho suave */
+.fab {
+  width: 60px; height: 60px; border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 10px 24px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.fab[aria-expanded="true"] { border-radius: 50%; }
+.fab-menu .btn { min-width: 140px; min-height: 48px; border-radius: 16px; box-shadow: var(--shadow-up); }
+/* Lápis do Gerenciar: botão secundário, branco com ícone azul, ao lado do + */
+.fab.fab-manage { transform: translateX(-72px); background: var(--surface); color: var(--accent); box-shadow: var(--shadow-up); }
+.fab.fab-manage:active { transform: translateX(-72px) scale(.92); }
+
+/* Abas de baixo: destaque em pílula atrás do ícone (padrão Android) */
+@media (max-width: 760px) {
+  .tabs {
+    min-height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px);
+    border-top: 1px solid var(--border); box-shadow: 0 -8px 24px rgba(37, 64, 140, .05);
+  }
+  .tabs button { gap: 4px; padding: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .tabs button svg { width: 56px; height: 30px; padding: 5px 18px; border-radius: 999px; transition: background-color .2s, color .2s; }
+  .tabs button[aria-current="page"] { color: var(--ink); font-weight: 700; }
+  .tabs button[aria-current="page"] svg { background: var(--accent-soft); color: var(--accent); }
+  .main { padding-inline: 16px; }
+}
+@media (min-width: 761px) {
+  .tabs { padding: 4px; border-radius: 999px; }
+  .tabs button { border-radius: 999px; padding: 8px 16px; }
+  .tabs button[aria-current="page"] { box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 4px 12px rgba(37, 64, 140, .08); }
+}
+
+/* Previsões e Orçamento */
+.planned-card, .budget-card { padding-block: 8px; }
+.planned-total strong { font-size: 20px; font-weight: 700; }
+.planned-row { min-height: 60px; }
+.planned-row.tappable { border-radius: 16px; }
+.planned-value { font-weight: 700; }
+.forecast-balance-value { font-weight: 700; letter-spacing: -.02em; }
+.budget-add { min-height: 36px; border-style: dashed; border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: var(--accent-soft); }
+dialog.planned-zoom { border-radius: 28px; }
+.zoom-btn { min-height: 48px; border-radius: 16px; }
+.pay-choice { border-radius: 16px; border-color: transparent; background: var(--page); }
+.pay-box .pay-list { border-radius: 20px; }
+.icon-grid { border-radius: 20px; }
+.icon-choice { border-radius: 14px; }
+.welcome-card { padding: 32px 24px; gap: 12px; }
+/* Botões secundários de cadastro: azul suave (destaque a ~10%), sem borda */
+.forecast-add, .planned-new .btn, #manageBody .panel-actions .btn:not(.primary), .add-date {
+  border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 700;
+}
+/* Botões preenchidos com a cor forte (texto branco com contraste) */
+.fab:not(.fab-manage), .btn.primary, .btn.voice, .cat-switch button[aria-selected="true"], .month-chip.selected { background: var(--accent-strong); }
+
+/* ------------------------------------------------------------------------------------------------------------
+   Estilo grafite com verde-limão (inspirado na página de referência): sempre escuro, cards grafite com borda
+   fina, botões em pílula, verde-limão na ação principal e tons pastel nos detalhes.
+   ------------------------------------------------------------------------------------------------------------ */
+body { background: var(--page); color: var(--ink); }
+h1, h2, .month h1 { font-weight: 500; letter-spacing: -.03em; }
+.month h1 { font-size: 24px; }
+
+/* Topo preto com o nome em branco */
+.top { background: var(--page); color: var(--ink); border-bottom: 1px solid var(--border); }
+.brand { color: #fff; font-family: Geist, Inter, system-ui, sans-serif; font-weight: 600; letter-spacing: -.03em; }
+.top .icon-btn, .app-menu-wrap #appMenuBtn { color: #fff; }
+.app-menu { color: var(--ink); }
+
+/* Cards grafite com borda fina translúcida */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: none; }
+.cat-card { border-radius: 20px; }
+.hist-menu, .pop-menu, .cat-picker, .month-strip, .tooltip { background: var(--surface-2); border: 1px solid var(--border); }
+
+/* Comparar: pílula com contorno */
+.compare-btn { background: transparent; color: var(--ink); border: 1px solid var(--axis); font-weight: 500; }
+
+/* Saldo do mês: card com brilho verde-limão no canto e número grande */
+.hero { background: radial-gradient(90% 80% at 100% 0%, rgba(74, 222, 128, .16), transparent 60%), var(--surface); }
+.hero-label { color: var(--ink-2); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.hero-value { font-weight: 500; letter-spacing: -.04em; color: #fff; }
+.hero-value.negative { color: var(--expense); }
+.hero-projected.positive { color: var(--income); }
+.hero-projected.negative { color: var(--expense); }
+
+/* Rosca e legenda */
+.donut-center strong { font-weight: 500; letter-spacing: -.03em; }
+.legend-row { background: var(--surface-2); color: var(--ink-2); }
+
+/* Caixinhas: ícone em fundo pastel e valor em destaque */
+/* Ícones das categorias como no visual verde (cor clara no fundo suave), só com as cores novas */
+.badge-icon.income { color: var(--income); background: color-mix(in srgb, var(--income) 14%, transparent); }
+.badge-icon.expense { color: var(--expense); background: color-mix(in srgb, var(--expense) 14%, transparent); }
+#tile-income .tile-value { color: var(--income); }
+#tile-expense .tile-value { color: var(--expense); }
+.tile-value, .tx-value, .cat-total, .planned-value { font-weight: 600; }
+
+/* Seletores em pílula: escolhido em branco com texto preto */
+.seg { background: var(--surface-2); }
+.seg button { color: var(--ink-2); }
+.seg button[aria-selected="true"] { background: #fff; color: var(--lime-ink); box-shadow: none; }
+.month-chip.selected { background: var(--lime); color: var(--lime-ink); box-shadow: 0 0 24px rgba(74, 222, 128, .25); }
+/* Despesas/Receitas escolhido no mesmo verde do + */
+.cat-switch button[aria-selected="true"] { background: var(--income); color: var(--lime-ink); box-shadow: 0 0 24px rgba(74, 222, 128, .25); }
+.month-chip.selected .month-chip-year { color: rgba(9, 9, 11, .6); }
+
+/* Histórico e títulos de card */
+.hist-head h2, .forecast-block-title { font-weight: 500; letter-spacing: -.02em; }
+.tx-list li + li { border-top-color: var(--grid); }
+
+/* Botões em pílula: verde-limão com texto preto na ação principal */
+.btn { border-radius: var(--radius-ctrl); background: var(--surface-2); border-color: var(--border); color: var(--ink); }
+.btn:hover { background: #303034; }
+.btn.primary, .btn.voice, .btn.income { background: var(--lime); color: var(--lime-ink); box-shadow: none; }
+.btn.expense, .btn.danger { background: var(--expense); color: var(--lime-ink); box-shadow: none; }
+.btn.danger-ghost { color: var(--expense); }
+.voice-swap { background: var(--accent-soft); color: var(--lime); }
+
+/* Botão + verde-limão com o ícone preto; lápis grafite */
+/* + e aba escolhida no verde das categorias (receitas) */
+.fab:not(.fab-manage) { background: var(--income); color: var(--lime-ink); border-radius: 50%; box-shadow: 0 0 0 6px rgba(74, 222, 128, .14), 0 12px 28px rgba(0, 0, 0, .5); }
+.fab.fab-manage { background: var(--surface-2); color: #fff; border: 1px solid var(--border); border-radius: 50%; box-shadow: 0 12px 28px rgba(0, 0, 0, .5); }
+
+/* Abas de baixo: barra preta com borda fina e pílula verde-limão atrás do ícone escolhido */
+@media (max-width: 760px) {
+  .tabs { background: rgba(9, 9, 11, .96); border-top: 1px solid var(--border); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .tabs button { color: var(--muted); }
+  .tabs button[aria-current="page"] { color: #fff; }
+  .tabs button[aria-current="page"] svg { background: var(--income); color: var(--lime-ink); }
+}
+@media (min-width: 761px) {
+  .tabs { background: var(--surface); border: 1px solid var(--border); }
+  .tabs button[aria-current="page"] { background: var(--income); color: var(--lime-ink); box-shadow: none; }
+}
+
+/* Campos grafite com anel verde-limão */
+input:not([type="radio"]):not([type="checkbox"]), select, textarea, .cat-select { background: var(--surface-2); color: var(--ink); border-radius: 16px; }
+input:not([type="radio"]):not([type="checkbox"]):focus, select:focus, textarea:focus, .cat-select.open { border-color: var(--lime); box-shadow: 0 0 0 4px var(--accent-soft); background: var(--surface-2); }
+.cat-option.selected, .icon-choice.selected { background: var(--accent-soft); }
+.cat-check { color: var(--lime); }
+.repeat-check input { accent-color: var(--lime); }
+dialog { background: var(--surface); border: 1px solid var(--border); }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+.sub-summary, .cmp-total, .zoom-infos { background: var(--surface-2); }
+.sub-summary-value { color: var(--expense); }
+.toast { background: #fff; color: var(--lime-ink); }
+
+/* Orçamento: barras verde-limão, amarelo e rosa */
+.sub-track { background: var(--surface-2); }
+.sub-bar.low .sub-fill { background: var(--lime); }
+.sub-bar.mid .sub-fill { background: var(--yellow); }
+.sub-bar.high .sub-fill { background: var(--expense); }
+.sub-bar.low .sub-pct { color: var(--lime); }
+.sub-bar.mid .sub-pct { color: var(--yellow); }
+.sub-bar.high .sub-pct { color: var(--expense); }
+
+/* Botões secundários de cadastro: contorno verde-limão */
+.forecast-add, .planned-new .btn, #manageBody .panel-actions .btn:not(.primary), .add-date, .budget-add {
+  background: transparent; color: var(--lime); border: 1px solid rgba(74, 222, 128, .4);
+}
+.chip.on { background: var(--accent-soft); color: var(--lime); border-color: transparent; }
+.month-label-btn[aria-expanded="true"], .budget-add[aria-expanded="true"] { background: var(--wash); }
+.planned-total strong { color: var(--expense); }
+.planned-card.income .planned-total strong, .forecast-block.income .planned-total strong { color: var(--income); }
+
+/* Card do gráfico das categorias (Despesas/Receitas): título com ícone, anel fino à esquerda com o total ao lado
+   e, embaixo, a lista com bolinha, nome, porcentagem e valor — como um card de carteira de investimentos. */
+.cat-chart { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 16px 20px; padding: 20px; text-align: left; }
+.cat-chart .chart-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; min-height: 32px; padding-right: 40px; }
+.chart-title { font-size: 17px; font-weight: 500; letter-spacing: -.01em; color: var(--ink); }
+.cat-chart .badge-icon.small { width: 28px; height: 28px; }
+.cat-chart .pop-wrap { top: 16px; right: 12px; }
+.cat-chart .donut { display: contents; }
+.cat-chart .donut svg { width: 112px; height: 112px; }
+.donut.thin circle { stroke-linecap: round; }
+.donut.thin .segment:hover, .donut.thin .segment:focus { stroke-width: 10; }
+.cat-chart .donut-center { position: static; align-items: flex-start; justify-content: center; text-align: left; gap: 4px; min-width: 0; }
+.cat-chart .donut-center span { font-size: 15px; font-weight: 400; color: var(--muted); line-height: 1.3; }
+.cat-chart .donut-center strong { font-size: 24px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.cat-chart > .note { grid-column: 1 / -1; text-align: center; }
+
+.chart-list { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0; width: 100%; }
+.chart-list .legend-row {
+  display: grid; grid-template-columns: 24px 1fr auto; grid-template-areas: "dot name value" ". pct .";
+  align-items: center; column-gap: 16px; row-gap: 4px; padding: 14px 0; border-radius: 0; background: none;
+  border-top: 1px solid var(--grid); white-space: normal;
+}
+.chart-list .legend-row:first-child { border-top: 0; padding-top: 4px; }
+.chart-list .key { grid-area: dot; width: 8px; height: 8px; border-radius: 50%; }
+.chart-list .key { justify-self: center; }
+.chart-list .chart-icon { grid-area: dot; width: 24px; height: 24px; }
+.legend-name { grid-area: name; min-width: 0; font-size: 16px; font-weight: 400; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend-value { grid-area: value; font-size: 15px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend-pct { grid-area: pct; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.income-donut .legend-value { color: var(--income); }
+.cat-chart:not(.income-donut) .legend-value { color: var(--ink-2); }
+
+/* Card do Balanço no mesmo estilo do card de categorias: ícone de linha no título, anel fino e lista com
+   Receitas (verde) e Despesas (rosa avermelhado). */
+.chart-head-icon { display: grid; place-items: center; width: 24px; height: 24px; color: var(--ink); }
+.chart-head-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.balance-chart .donut-center strong { color: var(--ink); }
+.balance-chart .donut.negative .donut-center strong { color: var(--expense); }
+.balance-chart .chart-list .legend-row.income .legend-value { color: var(--income); }
+.balance-chart .chart-list .legend-row.expense .legend-value { color: var(--expense); }
+#balanceLegend { display: flex; flex-direction: column; justify-content: flex-start; gap: 0; }
+
+/* Histórico: ícones do mesmo tamanho dos da lista do gráfico (24px) */
+.tx-row .cat-icon, .tx-row .badge-icon { width: 24px; height: 24px; }
+.tx-row .badge-icon svg { width: 13px; height: 13px; }
+
+/* ============================================================================================================
+   Movimento: tudo entra, abre e responde com curvas suaves (desacelerando no fim) ou com um leve "pulo" de mola.
+   Só aparência. Quem pede menos movimento no celular fica sem animação (regra prefers-reduced-motion lá em cima).
+   ============================================================================================================ */
+:root {
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --spring-soft: cubic-bezier(.3, 1.25, .55, 1);
+}
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes rise-sm { from { opacity: 0; transform: translateY(8px); } }
+@keyframes value-in { from { opacity: 0; filter: blur(8px); transform: translateY(6px) scale(.97); } }
+@keyframes ring-draw { from { stroke-dasharray: 0 1000; } }
+@keyframes ring-spin { from { opacity: 0; transform: rotate(-140deg) scale(.82); } }
+@keyframes fill-grow { from { width: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes pop-dialog { from { opacity: 0; transform: translateY(12px) scale(.94); } }
+@keyframes zoom-in { from { opacity: 0; transform: scale(.78); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-8px) scale(.86); } }
+@keyframes item-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes fab-item { from { opacity: 0; transform: translateY(18px) scale(.7); } }
+@keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(28px) scale(.9); } }
+@keyframes tip-in { from { opacity: 0; transform: scale(.9); } }
+@keyframes tab-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes pill-in { from { box-shadow: 0 0 0 8px rgba(74, 222, 128, .35); filter: brightness(1.35); } }
+@keyframes aura { 0% { transform: scale(1); opacity: .5; } 70%, 100% { transform: scale(1.75); opacity: 0; } }
+@keyframes glow-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(-8%, 6%) scale(1.15); } }
+
+/* Trocar de aba: os cards sobem em cascata */
+#view.view-enter > * { animation: rise .6s var(--ease-out) backwards; }
+#view.view-enter > :nth-child(2) { animation-delay: .05s; }
+#view.view-enter > :nth-child(3) { animation-delay: .1s; }
+#view.view-enter > :nth-child(4) { animation-delay: .15s; }
+#view.view-enter > :nth-child(5) { animation-delay: .2s; }
+#view.view-enter > :nth-child(6) { animation-delay: .25s; }
+#view.view-enter > :nth-child(7) { animation-delay: .3s; }
+#view.view-enter > :nth-child(n+8) { animation-delay: .35s; }
+
+/* Abrir Despesas/Receitas: o painel das categorias desce em cascata */
+.cat-panel { animation: none; }
+#view.cats-enter .cat-panel > * { animation: rise .55s var(--ease-out) backwards; }
+#view.cats-enter .cat-panel > :nth-child(2) { animation-delay: .06s; }
+#view.cats-enter .cat-panel > :nth-child(3) { animation-delay: .12s; }
+#view.cats-enter .cat-panel > :nth-child(4) { animation-delay: .18s; }
+#view.cats-enter .cat-panel > :nth-child(n+5) { animation-delay: .24s; }
+#view.cats-enter .cat-switch button[aria-selected="true"] { animation: pill-in .5s var(--spring); }
+
+/* Valores grandes aparecem saindo do desfoque */
+#view.view-enter .hero-value, #view.view-enter .tile-value, #view.view-enter .donut-center strong,
+#view.cats-enter .cat-panel .donut-center strong { animation: value-in .8s var(--ease-out) .18s backwards; }
+
+/* Gráficos: o anel gira para o lugar e cada fatia se desenha */
+#view.view-enter .donut svg, #view.cats-enter .cat-panel .donut svg { animation: ring-spin 1s var(--ease-out) backwards; }
+#view.view-enter .donut .segment, #view.cats-enter .cat-panel .donut .segment { animation: ring-draw 1.2s var(--ease-out) .15s backwards; }
+
+/* Listas: as linhas entram uma depois da outra */
+#view.view-enter .chart-list .legend-row, #view.cats-enter .cat-panel .chart-list .legend-row,
+#view.view-enter .tx-list > li { animation: rise-sm .5s var(--ease-out) .2s backwards; }
+#view.view-enter :is(.chart-list .legend-row, .tx-list > li):nth-child(2), #view.cats-enter .chart-list .legend-row:nth-child(2) { animation-delay: .24s; }
+#view.view-enter :is(.chart-list .legend-row, .tx-list > li):nth-child(3), #view.cats-enter .chart-list .legend-row:nth-child(3) { animation-delay: .28s; }
+#view.view-enter :is(.chart-list .legend-row, .tx-list > li):nth-child(4), #view.cats-enter .chart-list .legend-row:nth-child(4) { animation-delay: .32s; }
+#view.view-enter :is(.chart-list .legend-row, .tx-list > li):nth-child(5), #view.cats-enter .chart-list .legend-row:nth-child(5) { animation-delay: .36s; }
+#view.view-enter :is(.chart-list .legend-row, .tx-list > li):nth-child(6), #view.cats-enter .chart-list .legend-row:nth-child(6) { animation-delay: .4s; }
+#view.view-enter :is(.chart-list .legend-row, .tx-list > li):nth-child(n+7), #view.cats-enter .chart-list .legend-row:nth-child(n+7) { animation-delay: .44s; }
+
+/* Barras de orçamento crescem da esquerda */
+#view.view-enter .sub-fill, #view.cats-enter .sub-fill, .cat-card.opening .sub-fill { animation: fill-grow 1s var(--ease-out) .2s backwards; }
+
+/* Abrir uma categoria: a seta gira com mola e as subcategorias descem em cascata */
+.cat-arrow svg { transition: transform .5s var(--spring); }
+.cat-body { transition: grid-template-rows .42s var(--ease-out), visibility .42s; }
+.cat-card.opening .cat-body > div > * { animation: rise-sm .45s var(--ease-out) backwards; }
+.cat-card.opening .cat-body > div > :nth-child(2) { animation-delay: .04s; }
+.cat-card.opening .cat-body > div > :nth-child(3) { animation-delay: .08s; }
+.cat-card.opening .cat-body > div > :nth-child(4) { animation-delay: .12s; }
+.cat-card.opening .cat-body > div > :nth-child(n+5) { animation-delay: .16s; }
+
+/* Saldo: o brilho verde do canto "respira" devagar */
+.hero { position: relative; overflow: hidden; isolation: isolate; }
+.hero::after {
+  content: ""; position: absolute; z-index: -1; inset: -40%; pointer-events: none;
+  background: radial-gradient(circle at 78% 22%, rgba(74, 222, 128, .14), transparent 45%);
+  animation: glow-drift 9s ease-in-out infinite alternate;
+}
+
+/* Janelas: no celular sobem de baixo com um leve pulo; no PC crescem no meio. Ao fechar, descem e somem. */
+dialog[open] { animation: pop-dialog .38s var(--spring-soft); }
+dialog[open]::backdrop { animation: fade-in .3s ease-out; }
+dialog.planned-zoom[open] { animation: zoom-in .42s var(--spring-soft); }
+dialog {
+  transition: opacity .28s var(--ease-out), transform .28s var(--ease-out), overlay .28s allow-discrete, display .28s allow-discrete;
+}
+dialog:not([open]) { opacity: 0; transform: scale(.96); }
+dialog::backdrop { transition: opacity .28s ease, overlay .28s allow-discrete, display .28s allow-discrete; }
+dialog:not([open])::backdrop { opacity: 0; }
+@media (max-width: 760px) {
+  dialog:not(.planned-zoom)[open] { animation: sheet-up .5s cubic-bezier(.3, 1.15, .45, 1); }
+  dialog:not(.planned-zoom):not([open]) { opacity: 1; transform: translateY(100%); }
+  html.quick dialog:not(.planned-zoom)[open] { animation: pop-dialog .38s var(--spring-soft); }
+  html.quick dialog:not(.planned-zoom):not([open]) { opacity: 0; transform: scale(.96); }
+}
+/* O conteúdo da janela chega logo atrás, em cascata */
+dialog[open] > form > *, dialog[open] > .dialog-head { animation: rise-sm .45s var(--ease-out) .06s backwards; }
+dialog[open] > form > :nth-child(2) { animation-delay: .1s; }
+dialog[open] > form > :nth-child(3) { animation-delay: .14s; }
+dialog[open] > form > :nth-child(4) { animation-delay: .18s; }
+dialog[open] > form > :nth-child(5) { animation-delay: .22s; }
+dialog[open] > form > :nth-child(n+6) { animation-delay: .26s; }
+
+/* Menus (três pontinhos, lápis, escolha de categoria, faixa de meses): brotam do botão com mola */
+.hist-menu, .pop-menu { transform-origin: top right; animation: pop-in .32s var(--spring-soft); }
+.cat-picker, .month-strip { transform-origin: top center; animation: pop-in .32s var(--spring-soft); }
+.hist-menu > *, .pop-menu > * { animation: item-in .3s var(--ease-out) backwards; }
+.hist-menu > :nth-child(2), .pop-menu > :nth-child(2) { animation-delay: .04s; }
+.hist-menu > :nth-child(3), .pop-menu > :nth-child(3) { animation-delay: .08s; }
+.hist-menu > :nth-child(4), .pop-menu > :nth-child(4) { animation-delay: .12s; }
+.hist-menu > :nth-child(n+5), .pop-menu > :nth-child(n+5) { animation-delay: .16s; }
+
+/* Botão +: uma onda verde sai dele de tempos em tempos; ao tocar, gira e vira um "x" com mola, e as opções
+   saltam de baixo, a mais perto primeiro */
+.fab:not(.fab-manage) { position: relative; isolation: isolate; transition: transform .5s var(--spring), filter .14s, box-shadow .3s; }
+.fab:not(.fab-manage)::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; pointer-events: none;
+  background: rgba(74, 222, 128, .45); animation: aura 3s var(--ease-out) infinite;
+}
+.fab[aria-expanded="true"]::before { animation: none; opacity: 0; }
+.fab:active { transform: scale(.9); transition-duration: .1s; }
+.fab[aria-expanded="true"]:active { transform: rotate(45deg) scale(.9); }
+.fab-menu { animation: none; }
+.fab-menu > * { transform-origin: right bottom; animation: fab-item .42s var(--spring) backwards; }
+.fab-menu > :nth-last-child(2) { animation-delay: .05s; }
+.fab-menu > :nth-last-child(3) { animation-delay: .1s; }
+.fab-menu > :nth-last-child(n+4) { animation-delay: .15s; }
+.fab-manage:not([hidden]) { animation: zoom-in .4s var(--spring); }
+
+/* Abas de baixo: a pílula do ícone escolhido nasce com um pulo */
+.tabs button[aria-current="page"] svg { animation: tab-pop .5s var(--spring); }
+.tabs button svg { transition: background-color .3s var(--ease-out), color .3s var(--ease-out); }
+
+/* Botões em geral: afundam rápido ao tocar e voltam com mola */
+.btn, .seg button, .cat-switch button, .compare-btn, .icon-btn, .tx-row, .sub-row, .cat-option, .legend-row, .month-chip, .tabs button {
+  transition: transform .45s var(--spring), background-color .2s, color .2s, box-shadow .3s, filter .14s, opacity .2s;
+}
+.btn:active, .seg button:active, .cat-switch button:active, .compare-btn:active, .icon-btn:active, .month-chip:active, .tabs button:active {
+  transform: scale(.94); transition-duration: .08s;
+}
+
+/* Avisos: o recado sobe com mola; a dica do gráfico cresce no lugar */
+.toast:not([hidden]) { animation: toast-in .5s var(--spring); }
+.tooltip:not([hidden]) { animation: tip-in .18s var(--ease-out); }
+
+/* Campos: o contorno verde acende suave */
+input, select, textarea, .cat-select { transition: border-color .25s var(--ease-out), box-shadow .25s var(--ease-out), background-color .25s; }
+
+/* Barrinha do orçamento no card da categoria: fina, embaixo do valor gasto, alinhada à direita. Só as cores do app:
+   verde até o orçamento e rosa avermelhado quando passa (as barras das subcategorias seguem o mesmo esquema). */
+.cat-bar { position: relative; display: block; width: 72px; height: 4px; margin-top: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.cat-bar-fill { position: absolute; top: 0; left: 0; height: 100%; border-radius: 99px; background: var(--income); }
+.cat-bar-fill.committed { border-radius: 0 99px 99px 0; opacity: .4; }
+.cat-bar.over .cat-bar-fill { background: var(--expense); }
+.sub-bar.mid .sub-fill { background: var(--income); }
+.sub-bar.mid .sub-pct { color: var(--income); }
+#view.view-enter .cat-bar-fill, #view.cats-enter .cat-bar-fill { animation: fill-grow 1s var(--ease-out) .25s backwards; }
+
+/* Edição sem categorias mães: a lista do gráfico é a lista das categorias. Cada linha abre as despesas do mês e
+   tem a barrinha do orçamento embaixo do valor, à direita. */
+.chart-list .legend-row { grid-template-areas: "dot name value" ". pct bar"; }
+.chart-list button.legend-row { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; border-left: 0; border-right: 0; border-bottom: 0; }
+.chart-list button.legend-row:first-child { border-top: 0; }
+.chart-list .cat-bar { grid-area: bar; justify-self: end; margin-top: 0; }
+
+/* Botão "Por voz" em azul (o --blue da paleta do app), com texto escuro como nos outros botões claros. */
+.btn.voice { background: var(--blue); color: var(--lime-ink); }

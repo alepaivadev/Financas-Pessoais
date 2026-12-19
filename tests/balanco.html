@@ -76,7 +76,8 @@
       $('confirmDialog').dispatchEvent(new frame.contentWindow.Event('close'));
       await wait(500);
       const saved = await loadAll();
-      check(saved.transactions.length === 7 && saved.categories.length === 7 && saved.planned.length === 1, 'restaurar grava tudo o que veio no arquivo');
+      check(saved.transactions.length === 7 && saved.planned.length === 1 && saved.budgets.length === 1, 'restaurar grava tudo o que veio no arquivo');
+      check(saved.categories.length === 5 && !saved.categories.some((c) => c.kind === 'main' || c.kind === 'sub'), 'backup com mães entra sem elas (as principais que só agrupavam saem)');
 
       // Três abas: as categorias ficam dentro do Balanço.
       check([...doc().querySelectorAll('.tabs button')].map((b) => b.id).join() === 'tabBalanco,tabOrcamento,tabPrevisoes', 'três abas, sem Categorias');
@@ -112,8 +113,8 @@
       await wait(150);
       const panel = $('catPanel');
       check(!!panel && money(panel.querySelector('.donut-center')).includes('R$ 1.630,00'), 'Despesas abre o gráfico só das despesas');
-      check(['fixas', 'var', 'emerg'].every((id) => panel.querySelector(`[data-category="${id}"]`)), 'cards das categorias de despesa');
-      check(panel.querySelector('[data-category="var"]').textContent.includes('58%'), 'card mostra o orçamento (Mercado 58%)');
+      check(['aluguel', 'mercado', 'emerg'].every((id) => panel.querySelector(`#chartLegend [data-sub="${id}"]`)) && !panel.querySelector('.cat-card'), 'lista do gráfico com as categorias de despesa, sem cards');
+      check(panel.querySelector('#chartLegend [data-sub="mercado"] .cat-bar')?.getAttribute('aria-label') === '58% do orçamento usado', 'barrinha do orçamento embaixo do valor (Mercado 58%)');
       check(!$('manageBtn').hidden, 'lápis do Gerenciar aparece');
       const after = [...view.children].indexOf(panel);
       check(after === [...view.children].indexOf(doc().querySelector('.cat-switch')) + 1, 'categorias abrem logo abaixo dos botões');

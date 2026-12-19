@@ -122,10 +122,9 @@
 
       $('fab').click();
       $('addExpense').click();
-      const groups = [...$('txCat').querySelectorAll('optgroup')];
-      check(groups.map((g) => g.label).join() === 'Despesas fixas,Despesas variáveis,Emergência', 'despesa agrupa por categoria principal (Emergência virou principal)');
-      check(groups[0].children.length === 6 && groups[1].children.length === 2, 'subcategorias no cadastro');
-      check(![...$('txCat').children].some((o) => o.tagName === 'OPTION' && o.textContent === 'Emergência') && [...$('txCat').querySelectorAll('optgroup[label="Emergência"] option')].some((o) => o.value === 'emergencia'), 'Emergência fica dentro da principal Emergência');
+      // Sem categorias mães (5.0): as subcategorias padrão viraram categorias e as principais saíram.
+      check(!$('txCat').querySelector('optgroup') && [...$('txCat').options].filter((o) => o.value).length === 9, 'despesa lista as 9 categorias, sem grupos');
+      check([...$('txCat').options].some((o) => o.value === 'emergencia') && ![...$('txCat').options].some((o) => o.value === 'despesas-fixas'), 'Emergência é categoria; a principal Despesas fixas saiu');
       check($('txDateField').hidden, 'despesa não pede data');
       $('txAmount').value = '10';
       $('txForm').requestSubmit();
@@ -141,7 +140,7 @@
       check(doc().querySelector('#history .tx-row .tx-name').textContent === 'Emergência', 'mais recente no topo');
       check(historyRow('Uber').querySelector('.tx-value').classList.contains('expense'), 'despesa marcada em vermelho');
       check(historyRow('Receita').querySelector('.tx-value').classList.contains('income'), 'receita marcada em verde');
-      check(historyRow('Uber').textContent.includes('Despesas variáveis'), 'histórico mostra a categoria principal');
+      check(!historyRow('Uber').textContent.includes('Despesas variáveis'), 'histórico sem categoria principal');
 
       frame.contentWindow.location.reload();
       await wait(300);
@@ -173,53 +172,40 @@
       const orcamentoView = box($('view')).left + box($('view')).width / 2;
       check(text('monthLabel') === monthLabel(month) && Math.abs(orcamentoCenter - orcamentoView) < 1, `mês centralizado com as categorias abertas (diferença ${Math.abs(orcamentoCenter - orcamentoView).toFixed(1)}px)`);
       check(!!$('compareBtn') && !!$('catViewExpense') && !!$('catViewIncome'), 'Balanço com Comparar e os botões Despesas e Receitas');
-      check(doc().querySelector('#chartPopBtn') && (() => { $('chartPopBtn').click(); const sel = doc().querySelector('#chartPop [data-value="sub"]'); const ok = sel?.getAttribute('aria-selected') === 'true'; $('chartPopBtn').click(); return ok; })(), 'rosca abre em Subcategorias');
       $('chartPopBtn').click();
-      doc().querySelector('#chartPop [data-value="main"]').click();
-      await wait(50);
+      check(!doc().querySelector('#chartPop [data-value="sub"]') && !doc().querySelector('#chartPop [data-value="main"]'), 'gráfico sem a escolha Categorias/Subcategorias');
+      $('chartPopBtn').click();
       check($('catPanel').querySelectorAll('.donut .segment').length === 3, 'rosca com 3 categorias');
       check(money($('catPanel').querySelector('.donut-center')).includes('450,50'), 'rosca soma as despesas');
-      const card = (id) => doc().querySelector(`[data-category="${id}"]`);
-      check(['despesas-fixas', 'despesas-variaveis', 'emergencia-principal'].every(card), 'três cards principais (Emergência convertida)');
-      check(money(card('despesas-fixas')).includes('150,00') && money(card('despesas-variaveis')).includes('250,50'), 'total por categoria');
-      check(!!card('emergencia-principal').querySelector('.cat-arrow'), 'Emergência agora tem seta (tem a subcategoria Emergência)');
-      card('despesas-fixas').querySelector('.cat-arrow').click();
-      check(card('despesas-fixas').classList.contains('open') && !card('despesas-variaveis').classList.contains('open'), 'expandir não afeta os outros cards');
-      check(card('despesas-fixas').querySelectorAll('.sub-row').length === 6, 'mostra as subcategorias');
-      const academia = card('despesas-fixas').querySelector('[data-sub="academia"]');
-      check(!!academia.querySelector('.sub-bar') && !money(academia.querySelector('.sub-row')).includes('150,00'), 'subcategoria mostra barra, não valor');
-      academia.querySelector('.sub-row').click();
-      check($('subDialog').open && money($('subTotal')).includes('150,00') && money($('subBody').querySelector('.sub-txs')).includes('150,00'), 'tocar na subcategoria abre janela com total e registros');
+      check(!$('catPanel').querySelector('.cat-card'), 'sem os cards das categorias mães');
+      const row = (id) => $('catPanel').querySelector(`#chartLegend [data-sub="${id}"]`);
+      check(['uber', 'academia', 'emergencia'].every(row), 'a lista do gráfico tem as categorias');
+      check(money(row('academia')).includes('150,00') && money(row('uber')).includes('250,50'), 'valor por categoria');
+      row('academia').click();
+      check($('subDialog').open && money($('subTotal')).includes('150,00') && money($('subBody').querySelector('.sub-txs')).includes('150,00'), 'tocar na categoria abre janela com total e registros');
       $('subClose').click();
-      check(!$('subDialog').open, 'fechar a janela da subcategoria');
-      await wait(300);
-      check(card('despesas-fixas').querySelector('.cat-body > div').offsetHeight > 200, 'card expandido abre de verdade');
-      card('despesas-fixas').querySelector('.cat-arrow').click();
-      check(!card('despesas-fixas').classList.contains('open'), 'recolher');
-      await wait(300);
-      check(card('despesas-fixas').querySelector('.cat-body > div').offsetHeight === 0, 'card recolhido fecha de verdade');
-      card('despesas-fixas').querySelector('.cat-arrow').click();
+      check(!$('subDialog').open, 'fechar a janela da categoria');
 
       await openManage();
       const tagOf = (name) => [...doc().querySelectorAll('.manage-row')].find((r) => r.querySelector('.manage-name').textContent === name);
-      check(tagOf('Despesas fixas').textContent.includes('Principal') && !tagOf('Uber').querySelector('.tag') && !doc().querySelector('[data-manage="emergencia"] .tag') && !!doc().querySelector('[data-manage="emergencia-principal"] .tag'), 'só a categoria principal tem etiqueta');
-      await newCategory('main', 'Pets');
-      await newCategory('sub', 'Ração', doc().querySelector('#catParent option:last-child').value);
-      check(!doc().querySelector('input[name="catKind"][value="independent"]'), 'não existe mais categoria independente');
-      await newCategory('main', 'Viagem');
-      check(!!tagOf('Pets') && tagOf('Ração').classList.contains('child') && !!tagOf('Viagem'), 'cria principal e subcategoria');
-      await newCategory('main', 'viagem');
+      check(!doc().querySelector('.manage-row .tag') && !doc().querySelector('.manage-row.child') && !$('newSubcategory'), 'Gerenciar sem principais nem subcategorias');
+      const newFlat = async (name) => { $('newCategory').click(); $('catName').value = name; $('catForm').requestSubmit(); await wait(250); };
+      $('newCategory').click();
+      check($('catKindField').hidden, 'categoria nova não pergunta principal ou subcategoria');
+      $('catCancel').click();
+      await newFlat('Pets');
+      await newFlat('Viagem');
+      check(!!tagOf('Pets') && !!tagOf('Viagem'), 'cria categorias');
+      await newFlat('viagem');
       check($('catDialog').open && text('catError').includes('Já existe'), 'nome repetido é recusado');
       $('catCancel').click();
 
-      doc().querySelector('[aria-label="Editar Ração"]').click();
-      check($('catKindField').hidden && !$('catParentField').hidden, 'edição da subcategoria mostra a principal');
+      doc().querySelector('[aria-label="Editar Pets"]').click();
+      check($('catKindField').hidden && $('catParentField').hidden, 'edição sem escolher principal');
       $('catName').value = 'Veterinário';
-      $('catParent').value = 'despesas-variaveis';
       $('catForm').requestSubmit();
       await wait(250);
-      const rows = [...doc().querySelectorAll('.manage-row')].map((r) => r.querySelector('.manage-name').textContent);
-      check(rows.indexOf('Veterinário') > rows.indexOf('Despesas variáveis') && rows.indexOf('Veterinário') < rows.indexOf('Emergência'), 'renomeia e troca a categoria principal');
+      check(!!tagOf('Veterinário') && !tagOf('Pets'), 'renomeia a categoria');
 
       doc().querySelector('[aria-label="Excluir Internet"]').click();
       await wait(250);
@@ -236,14 +222,13 @@
       await wait(100);
       check(!doc().querySelector('[data-budget="uber"]') && !!doc().querySelector('[data-add="outras"]'), 'orçamento: sem orçamentos, só o botão de cadastrar');
       doc().querySelector('[data-add="outras"] .budget-add').click();
-      check(!!doc().querySelector('[data-add="outras"] [data-value="emergencia"]') && !!doc().querySelector('[data-add="outras"] [data-value="uber"]') && !doc().querySelector('[data-add="outras"] [data-value="despesas-variaveis"]'), 'o + lista subcategorias e Emergência, não a principal');
+      check(!!doc().querySelector('[data-add="outras"] [data-value="emergencia"]') && !!doc().querySelector('[data-add="outras"] [data-value="uber"]') && !doc().querySelector('[data-add="outras"] [data-value="despesas-variaveis"]'), 'o + lista as categorias');
       doc().querySelector('[data-add="outras"] [data-value="uber"]').click();
-      check(!!doc().querySelector('[data-budget="despesas-variaveis"]') && !!$('budget-uber') && !$('budget-despesas-variaveis'), 'escolher pelo + mostra a principal e a caixa da subcategoria');
+      check(!!$('budget-uber') && !doc().querySelector('[data-budget="despesas-variaveis"]'), 'escolher pelo + mostra a caixa da categoria');
       await openCats();
 
-      card('despesas-fixas');
-      check(money(card('despesas-fixas')).includes('150,00'), 'excluir categoria preserva o total do mês');
-      check([...card('despesas-fixas').querySelectorAll('.sub-row')].some((r) => r.textContent.includes('Academia')), 'excluída continua no mês em que teve gasto');
+      check(money($('catPanel').querySelector('.donut-center')).includes('450,50'), 'excluir categoria preserva o total do mês');
+      check(!!row('academia') && money(row('academia')).includes('150,00'), 'excluída continua no mês em que teve gasto');
       $('tabBalanco').click();
       await wait(100);
       check(!!historyRow('Academia'), 'histórico preserva a movimentação');

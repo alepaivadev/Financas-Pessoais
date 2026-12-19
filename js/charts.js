@@ -51,15 +51,18 @@ const RADIUS = 84;
 const THICKNESS = 24;
 const GAP = 2;
 
-export function donutChart(segments, total, centerLabel = 'Despesas') {
+// thin: anel fino com pontas arredondadas e espaço entre as fatias (card de categorias do visual escuro).
+export function donutChart(segments, total, centerLabel = 'Despesas', { thin = false } = {}) {
   const circumference = 2 * Math.PI * RADIUS;
+  const thickness = thin ? 7 : THICKNESS;
   const chart = svg('svg', { viewBox: `0 0 ${SIZE} ${SIZE}`, role: 'group', 'aria-label': 'Despesas por categoria' });
   const center = SIZE / 2;
-  const base = { cx: center, cy: center, r: RADIUS, 'stroke-width': THICKNESS };
+  const base = { cx: center, cy: center, r: RADIUS, 'stroke-width': thickness };
 
   if (!segments.length) chart.append(svg('circle', { ...base, stroke: 'var(--grid)' }));
 
-  const gap = segments.length > 1 ? GAP : 0;
+  // Com pontas arredondadas, cada ponta avança meia espessura: o espaço desconta isso.
+  const gap = segments.length > 1 ? (thin ? thickness + 16 : GAP) : 0;
   let start = 0;
   for (const s of segments) {
     const length = s.share * circumference;
@@ -67,8 +70,10 @@ export function donutChart(segments, total, centerLabel = 'Despesas') {
       ...base,
       class: 'segment',
       stroke: s.color,
-      'stroke-dasharray': `${Math.max(length - gap, 1)} ${circumference}`,
-      'stroke-dashoffset': -start,
+      'stroke-dasharray': `${Math.max(length - gap, thin ? 0.01 : 1)} ${circumference}`,
+      // Anel fino: a fatia começa meia espessura (mais meio espaço) depois, para a ponta redonda não encostar na anterior.
+      'stroke-dashoffset': thin && segments.length > 1 ? -(start + thickness / 2 + 8) : -start,
+      ...(thin ? { 'stroke-linecap': 'round' } : {}),
       transform: `rotate(-90 ${center} ${center})`,
       tabindex: 0,
       role: 'img',
@@ -80,7 +85,7 @@ export function donutChart(segments, total, centerLabel = 'Despesas') {
   }
 
   const wrapper = document.createElement('div');
-  wrapper.className = 'donut';
+  wrapper.className = thin ? 'donut thin' : 'donut';
   const middle = document.createElement('div');
   middle.className = 'donut-center';
   const label = document.createElement('span');
