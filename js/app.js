@@ -969,6 +969,51 @@ async function makeBackup() {
   }
 }
 
+// Restaurar backup: lê um arquivo gerado pelo "Fazer backup" (desta versão ou da All Features) e, depois de
+// confirmar, troca todos os dados deste app pelos do arquivo.
+export function readBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return null; }
+  const list = (x) => (Array.isArray(x) ? x : null);
+  if (!data || data.app !== 'financas-pessoais') return null;
+  const transactions = list(data.transactions);
+  const categories = list(data.categories);
+  if (!transactions || !categories) return null;
+  const ok = (items) => items.every((x) => x && typeof x === 'object' && typeof x.id === 'string');
+  const budgets = list(data.budgets) ?? [];
+  const planned = list(data.planned) ?? [];
+  if (![transactions, categories, budgets, planned].every(ok)) return null;
+  return { transactions, categories, budgets, planned };
+}
+
+function pickBackup() {
+  setAppMenu(false);
+  $('restoreFile').value = '';
+  $('restoreFile').click();
+}
+
+async function restoreBackup(file) {
+  if (!file) return;
+  const data = readBackup(await file.text());
+  if (!data) { toast('Esse arquivo não é um backup do Finanças.'); return; }
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const body = `O arquivo tem ${count(data.transactions.length, 'movimentação', 'movimentações')} e ` +
+    `${count(data.categories.length, 'categoria', 'categorias')}. ` +
+    'Tudo o que está neste app agora será substituído por ele.';
+  if (!await confirmDialog('Restaurar backup?', body, 'Restaurar')) return;
+  try {
+    await db.replaceAll(data);
+    await reload();
+    // Backup da All Features (categorias soltas): já entra como principal e subcategoria, como na abertura.
+    if (await convertIndependents()) await reload();
+    render();
+    toast('Backup restaurado.');
+  } catch (error) {
+    console.error(error);
+    toast('Não foi possível restaurar o backup.');
+  }
+}
+
 window.onNativeFileSaved = (saved) => toast(saved ? 'Backup salvo.' : 'Backup cancelado.');
 
 // Menu de três pontinhos do card Histórico e a janela de edição.
@@ -1855,6 +1900,8 @@ function bindEvents() {
   $('histClose').addEventListener('click', () => $('histDialog').close());
   $('appMenuBtn').addEventListener('click', () => setAppMenu($('appMenu').hidden));
   $('backupBtn').addEventListener('click', makeBackup);
+  $('restoreBtn').addEventListener('click', pickBackup);
+  $('restoreFile').addEventListener('change', (e) => restoreBackup(e.target.files[0]));
   $('typeClose').addEventListener('click', () => $('typeDialog').close());
   $('typeDialog').addEventListener('click', (e) => { if (e.target === $('typeDialog')) $('typeDialog').close(); });
   $('histDialog').addEventListener('click', (e) => { if (e.target === $('histDialog')) $('histDialog').close(); });
