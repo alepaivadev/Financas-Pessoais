@@ -1761,9 +1761,33 @@ const VIEWS = { orcamento: viewOrcamento, categorias: viewCategorias, balanco: v
 let enterTab = null;
 let enterCats = null;
 let enterTimer;
+// Primeira entrada (app recém-aberto): o celular ainda está carregando o app, então a tela fica escondida até
+// ele terminar e só depois anima, numa versão mais leve ('boot-enter'). Assim a animação não disputa com o carregamento.
+let booted = false;
 function markEnter() {
   const view = $('view');
-  view.classList.remove('view-enter', 'cats-enter');
+  if (!booted) {
+    booted = true;
+    enterTab = state.tab;
+    enterCats = state.catView;
+    view.classList.add('boot-wait');
+    let shown = false;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      view.classList.remove('boot-wait');
+      // Ainda na primeira tela: anima. Se a pessoa já mudou de aba, só mostra.
+      if (state.tab === enterTab) view.classList.add('view-enter', 'boot-enter');
+      clearTimeout(enterTimer);
+      enterTimer = setTimeout(() => view.classList.remove('view-enter', 'cats-enter', 'boot-enter'), 1600);
+    };
+    // Espera dois quadros desenhados e um respiro; se o navegador não desenhar (app em segundo plano), mostra
+    // do mesmo jeito em meio segundo, para a tela nunca ficar escondida.
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(show, 120)));
+    setTimeout(show, 500);
+    return;
+  }
+  view.classList.remove('view-enter', 'cats-enter', 'boot-enter', 'boot-wait');
   if (state.tab !== enterTab) view.classList.add('view-enter');
   else if (state.catView && state.catView !== enterCats) view.classList.add('cats-enter');
   enterTab = state.tab;

@@ -1210,10 +1210,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
 @keyframes rise-sm { from { opacity: 0; transform: translateY(8px); } }
-@keyframes value-in { from { opacity: 0; filter: blur(8px); transform: translateY(6px) scale(.97); } }
+@keyframes value-in { from { opacity: 0; transform: translateY(8px) scale(.96); } }
 @keyframes ring-draw { from { stroke-dasharray: 0 1000; } }
 @keyframes ring-spin { from { opacity: 0; transform: rotate(-140deg) scale(.82); } }
-@keyframes fill-grow { from { width: 0; } }
+@keyframes fill-grow { from { transform: scaleX(0); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes pop-dialog { from { opacity: 0; transform: translateY(12px) scale(.94); } }
@@ -1224,7 +1224,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 @keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(28px) scale(.9); } }
 @keyframes tip-in { from { opacity: 0; transform: scale(.9); } }
 @keyframes tab-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
-@keyframes pill-in { from { box-shadow: 0 0 0 8px rgba(74, 222, 128, .35); filter: brightness(1.35); } }
+@keyframes pill-in { from { opacity: .55; } }
 @keyframes aura { 0% { transform: scale(1); opacity: .5; } 70%, 100% { transform: scale(1.75); opacity: 0; } }
 @keyframes glow-drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(-8%, 6%) scale(1.15); } }
 
@@ -1247,13 +1247,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 #view.cats-enter .cat-panel > :nth-child(n+5) { animation-delay: .24s; }
 #view.cats-enter .cat-switch button[aria-selected="true"] { animation: pill-in .5s var(--spring); }
 
-/* Valores grandes aparecem saindo do desfoque */
+/* Valores grandes sobem e aparecem (sem desfoque: o desfoque pesa no celular) */
 #view.view-enter .hero-value, #view.view-enter .tile-value, #view.view-enter .donut-center strong,
 #view.cats-enter .cat-panel .donut-center strong { animation: value-in .8s var(--ease-out) .18s backwards; }
 
 /* Gráficos: o anel gira para o lugar e cada fatia se desenha */
 #view.view-enter .donut svg, #view.cats-enter .cat-panel .donut svg { animation: ring-spin 1s var(--ease-out) backwards; }
-#view.view-enter .donut .segment, #view.cats-enter .cat-panel .donut .segment { animation: ring-draw 1.2s var(--ease-out) .15s backwards; }
+#view.view-enter .donut .segment, #view.cats-enter .cat-panel .donut .segment { animation: ring-draw .9s var(--ease-out) .15s backwards; }
 
 /* Listas: as linhas entram uma depois da outra */
 #view.view-enter .chart-list .legend-row, #view.cats-enter .cat-panel .chart-list .legend-row,
@@ -1377,3 +1377,12 @@ input, select, textarea, .cat-select { transition: border-color .25s var(--ease-
 /* Só na Low Features: o botão de gerenciar fica no lugar do + (nunca aparecem juntos), então não anda para o lado. */
 .fab.fab-manage { transform: none; }
 .fab.fab-manage:active { transform: scale(.92); }
+
+/* Leveza (19/12): barras crescem esticando (transform, sem recalcular a página a cada quadro). */
+.sub-fill, .cat-bar-fill { transform-origin: left center; }
+
+/* Primeira entrada no app: a tela espera o carregamento (boot-wait) e anima mais leve (boot-enter):
+   o histórico entra junto com o card dele e as linhas do gráfico entram todas juntas. */
+#view.boot-wait { opacity: 0; }
+#view.view-enter.boot-enter .tx-list > li { animation: none; }
+#view.view-enter.boot-enter .chart-list .legend-row { animation-delay: .2s; }
