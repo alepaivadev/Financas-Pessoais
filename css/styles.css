@@ -455,32 +455,16 @@ html.quick body > :not(dialog) { display: none !important; }
 #cmpDialog[open] { display: flex; }
 #cmpDialog h2 { text-align: center; }
 #cmpBody { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.cmp-months { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.cmp-total { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border-radius: 14px; background: var(--wash); text-align: center; min-width: 0; }
-.cmp-total strong { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.cmp-total-label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); min-height: 30px; }
 .cmp-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.cmp-pick {
-  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; max-width: 100%; padding: 0 2px;
-  border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer;
-}
-.cmp-pick-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmp-pick .cat-select-arrow { width: 16px; height: 16px; }
-.cmp-pick.open .cat-select-arrow { transform: rotate(180deg); }
-.cmp-month-list { margin-top: 10px; gap: 2px; }
 .cmp-verdict { margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--ink-2); }
 .cmp-verdict.up { color: var(--expense); }
 .cmp-verdict.down { color: var(--income); }
-.cmp-chart-title { text-align: center; margin: 16px 0 4px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .cmp-chart-foot { margin: 0; text-align: center; font-size: 11px; color: var(--muted); }
 .line-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .line-grid { stroke: var(--grid); stroke-width: 1; }
 .line-axis { fill: var(--muted); stroke: none; font-size: 10px; font-family: system-ui, sans-serif; }
 .line-path { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .line-dot { stroke: var(--surface); stroke-width: 2; outline: none; }
-.cmp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.cmp-col { min-width: 0; }
-.cmp-col-title { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; font-size: 13px; font-weight: 600; }
 .cmp-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .cmp-top li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cmp-top-text { display: flex; flex-direction: column; min-width: 0; }
@@ -739,10 +723,6 @@ dialog.planned-zoom::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter:
 .sub-tx.planned { opacity: .7; }
 .sub-committed-note { font-size: 11px; color: var(--ink-2); opacity: .8; white-space: nowrap; }
 
-/* Comparar meses: chips de meses a mais no gráfico */
-.cmp-extra { margin-top: 10px; }
-.cmp-extra-title { margin: 0 0 6px; text-align: center; font-size: 12px; font-weight: 600; color: var(--ink-2); }
-.cmp-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
@@ -822,7 +802,7 @@ body { font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 h1 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 h2 { font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
 .hero-value, .tile-value, .tx-value, .cat-total, .donut-center strong, .planned-value, .sub-tx-value, .zoom-value,
-.forecast-balance-value, .hero-projected-value, .sub-summary-value, .cmp-total strong, .pay-value { font-variant-numeric: tabular-nums; }
+.forecast-balance-value, .hero-projected-value, .sub-summary-value, .pay-value { font-variant-numeric: tabular-nums; }
 
 /* Topo: vidro fosco, sem linha dura */
 .top {
@@ -962,7 +942,7 @@ dialog::backdrop { background: rgba(8, 12, 22, .5); backdrop-filter: blur(2px); 
 .dialog-head { margin-bottom: 16px; }
 .dialog-actions { gap: 8px; margin-top: 8px; }
 dialog form { gap: 16px; }
-.sub-summary, .cmp-total, .zoom-infos { border-radius: 20px; }
+.sub-summary, .zoom-infos { border-radius: 20px; }
 .hist-menu, .pop-menu { border: 0; border-radius: 20px; box-shadow: var(--shadow-up); padding: 8px; }
 .hist-menu button { min-height: 44px; border-radius: 12px; }
 
@@ -1130,7 +1110,7 @@ input:not([type="radio"]):not([type="checkbox"]):focus, select:focus, textarea:f
 .repeat-check input { accent-color: var(--lime); }
 dialog { background: var(--surface); border: 1px solid var(--border); }
 dialog::backdrop { background: rgba(0, 0, 0, .7); }
-.sub-summary, .cmp-total, .zoom-infos { background: var(--surface-2); }
+.sub-summary, .zoom-infos { background: var(--surface-2); }
 .sub-summary-value { color: var(--expense); }
 .toast { background: #fff; color: var(--lime-ink); }
 
@@ -1386,3 +1366,29 @@ input, select, textarea, .cat-select { transition: border-color .25s var(--ease-
 #view.boot-wait { opacity: 0; }
 #view.view-enter.boot-enter .tx-list > li { animation: none; }
 #view.view-enter.boot-enter .chart-list .legend-row { animation-delay: .2s; }
+
+/* Linhas do gráfico de despesas são botões: tocar abre as despesas da categoria no período escolhido. */
+.chart-list button.legend-row { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; border-left: 0; border-right: 0; border-bottom: 0; }
+.chart-list button.legend-row:first-child { border-top: 0; }
+
+/* Comparar meses (02/01): todo mês marcado aparece nos totais, no gráfico e nos quadros das principais. */
+.cmp-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.cmp-chips.scroll { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; }
+.cmp-chips .chip { flex: none; min-height: 40px; padding: 4px 14px; }
+.cmp-chips .chip.on { border-color: var(--chip); color: var(--ink); background: color-mix(in srgb, var(--chip) 14%, var(--surface)); }
+.cmp-chips .chip.on:disabled { opacity: 1; }
+.cmp-totals { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 14px; }
+.cmp-totals li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 6px 12px; }
+.cmp-total-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; color: var(--ink-2); }
+.cmp-total-name small { font-size: 12px; color: var(--muted); }
+.cmp-totals strong { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cmp-bar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.cmp-bar > span { display: block; height: 100%; border-radius: inherit; transform-origin: left center; }
+.cmp-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.cmp-col { min-width: 0; padding: 14px 12px; border-radius: 20px; background: var(--surface-2); }
+.cmp-col:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.cmp-col-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .cmp-totals .added .cmp-bar > span { animation: fill-grow .6s var(--ease-out) backwards; }
+  .cmp-col.added { animation: rise-sm .4s var(--ease-out) backwards; }
+}

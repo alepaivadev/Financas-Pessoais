@@ -1,4 +1,4 @@
-const CACHE = 'financas-v144';
+const CACHE = 'financas-v149';
 
 const FILES = [
   './',

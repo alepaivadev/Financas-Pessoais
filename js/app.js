@@ -739,10 +739,11 @@ function monthBar({ compare = true } = {}) {
 
 // Comparar meses
 
-// extra: meses a mais só no gráfico (até 3), além do mês em análise e do mês comparado.
-const CMP_MAX_EXTRA = 3;
-// pickOpen: lista de meses aberta (escolha do mês para comparar).
-const compare = { other: null, type: 'expense', extra: [], pickOpen: false };
+// Todo mês marcado aparece nos totais, no gráfico e nas principais despesas ou receitas (até 6, um por cor).
+const CMP_MAX = 6;
+// picked: mês -> número da cor (--series-N), que não muda enquanto ele estiver marcado. from: mês em exibição
+// quando a janela abriu. added: mês que acabou de ser marcado (só ele entra com animação).
+const compare = { type: 'expense', picked: new Map(), from: null, added: null };
 
 function trackedMonths() {
   const months = [];
@@ -782,11 +783,82 @@ function topIncomes(month) {
     .map((t) => ({ id: 'receita', total: t.amountCents, name: t.description || 'Receita' }));
 }
 
-function compareColumn(month, color) {
+const compareColor = (month) => `var(--series-${compare.picked.get(month)})`;
+const compareDot = (month) => h('span', { class: 'cmp-dot', style: `background:${compareColor(month)}` });
+
+// Marca ou desmarca um mês (sempre fica pelo menos um). O mês novo pega a primeira cor livre.
+function toggleCompare(month) {
+  const { picked } = compare;
+  if (picked.has(month)) {
+    if (picked.size === 1) return;
+    picked.delete(month);
+  } else {
+    if (picked.size >= CMP_MAX) return;
+    const used = new Set(picked.values());
+    let slot = 1;
+    while (used.has(slot)) slot += 1;
+    picked.set(month, slot);
+    compare.added = month;
+  }
+  renderCompare();
+  compare.added = null;
+  $('cmpMonths').querySelector(`[data-month="${month}"]`)?.focus({ preventScroll: true });
+}
+
+// Botões com todos os meses do app, do mais novo para o mais antigo.
+function compareChips() {
+  const { picked } = compare;
+  const months = trackedMonths().reverse();
+  return h('div', { class: `cmp-chips ${months.length > 8 ? 'scroll' : ''}`, id: 'cmpMonths', role: 'group', 'aria-label': 'Meses para comparar' }, months.map((m) => {
+    const on = picked.has(m);
+    return h('button', {
+      type: 'button', class: `chip ${on ? 'on' : ''}`, 'data-month': m, 'aria-pressed': String(on),
+      disabled: on ? picked.size === 1 : picked.size >= CMP_MAX,
+      ...(on ? { style: `--chip:${compareColor(m)}` } : {}),
+      onClick: () => toggleCompare(m),
+    }, on ? compareDot(m) : null, shortMonth(m));
+  }));
+}
+
+// Total de cada mês com uma barra proporcional ao maior deles.
+function compareTotals(rows) {
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  return h('ul', { class: 'cmp-totals', id: 'cmpTotals' }, rows.map(({ month, total }) => h('li', { class: month === compare.added ? 'added' : '', 'data-month': month },
+    h('span', { class: 'cmp-total-name' }, compareDot(month), shortMonth(month),
+      month === state.currentMonth ? h('small', {}, 'até hoje') : null),
+    h('strong', {}, fmtMoney(total)),
+    h('span', { class: 'cmp-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${(total / max) * 100}%;background:${compareColor(month)}` })))));
+}
+
+// Frase do resultado: com dois meses, a diferença; com mais, o maior e o menor.
+function compareVerdict(rows, isIncome) {
+  if (rows.length < 2) return { text: 'Marque outro mês para comparar.' };
+  if (rows.length === 2) {
+    const main = rows.find((r) => r.month === state.month) ?? rows[0];
+    const other = rows.find((r) => r !== main);
+    const diff = main.total - other.total;
+    if (!diff) return { text: `${isIncome ? 'Mesma receita' : 'Mesmo gasto'} nos dois meses.` };
+    // Verde quando é bom: gastar menos ou receber mais.
+    return {
+      text: `${shortMonth(main.month)}: ${fmtMoney(Math.abs(diff))} ${diff > 0 ? 'a mais' : 'a menos'} que ${shortMonth(other.month)}.`,
+      tone: (isIncome ? diff > 0 : diff < 0) ? 'down' : 'up',
+    };
+  }
+  // O mês em andamento ainda está incompleto: fica fora quando há outros dois ou mais.
+  const closed = rows.filter((r) => r.month !== state.currentMonth);
+  const sorted = [...(closed.length > 1 ? closed : rows)].sort((a, b) => b.total - a.total);
+  const top = sorted[0];
+  const low = sorted[sorted.length - 1];
+  if (top.total === low.total) return { text: `${isIncome ? 'Mesma receita' : 'Mesmo gasto'} nos meses.` };
+  return { text: `${isIncome ? 'Maior receita' : 'Maior gasto'}: ${shortMonth(top.month)}. Menor: ${shortMonth(low.month)}.` };
+}
+
+// Quadro de um mês com as três maiores despesas (por categoria) ou receitas.
+function compareColumn(month) {
   const isIncome = compare.type === 'income';
   const tops = isIncome ? topIncomes(month) : topCategories(month);
-  return h('div', { class: 'cmp-col' },
-    h('p', { class: 'cmp-col-title' }, h('span', { class: 'cmp-dot', style: `background:${color}` }), shortMonth(month)),
+  return h('section', { class: `cmp-col ${month === compare.added ? 'added' : ''}`, 'data-month': month },
+    h('h4', { class: 'cmp-col-title' }, compareDot(month), shortMonth(month)),
     tops.length
       ? h('ol', { class: 'cmp-top' }, tops.map((c) => h('li', {},
         categoryIcon(c.id, 'cat-icon small') ?? h('span', { class: 'cat-icon small is-placeholder' }),
@@ -794,95 +866,42 @@ function compareColumn(month, color) {
       : h('p', { class: 'cmp-none' }, isIncome ? 'Sem receitas' : 'Sem despesas'));
 }
 
-// Mais meses no gráfico: chips dos meses que sobram (nem o em análise nem o comparado).
-function extraChips(base, other, extra) {
-  const rest = trackedMonths().filter((m) => m !== base && m !== other).reverse();
-  if (!rest.length) return null;
-  const full = extra.length >= CMP_MAX_EXTRA;
-  return h('div', { class: 'cmp-extra' },
-    h('p', { class: 'cmp-extra-title' }, 'Mais meses no gráfico'),
-    h('div', { class: 'cmp-chips', id: 'cmpExtra' }, rest.map((m) => {
-      const on = extra.includes(m);
-      return h('button', {
-        type: 'button', class: `chip ${on ? 'on' : ''}`, 'data-month': m, 'aria-pressed': String(on), disabled: !on && full,
-        onClick: () => { compare.extra = on ? extra.filter((x) => x !== m) : [...extra, m]; renderCompare(); },
-      }, on ? h('span', { class: 'cmp-dot', style: `background:var(--series-${extra.indexOf(m) + 3})` }) : null, shortMonth(m));
-    })));
-}
-
 function renderCompare() {
-  const base = state.month;
-  const other = compare.other;
-  const colors = { base: 'var(--series-1)', other: 'var(--series-2)' };
   const type = compare.type;
   const isIncome = type === 'income';
-  const baseTotal = monthTotals(state.txs, base)[type];
-  const otherTotal = other ? monthTotals(state.txs, other)[type] : 0;
-  const options = trackedMonths().filter((m) => m !== base);
-  const extra = compare.extra.filter((m) => m !== base && m !== other && options.includes(m));
-
-  // Mês para comparar: texto com setinha (sem caixa) que abre a lista de meses, no estilo do seletor de categoria.
-  const picker = h('button', {
-    type: 'button', class: `cmp-pick ${compare.pickOpen ? 'open' : ''}`, id: 'cmpMonth', 'data-value': other ?? '',
-    'aria-haspopup': 'listbox', 'aria-expanded': String(compare.pickOpen), 'aria-controls': 'cmpMonthList', 'aria-label': `Mês para comparar: ${other ? monthLabel(other) : ''}`,
-    onClick: () => { compare.pickOpen = !compare.pickOpen; renderCompare(); },
-  },
-  h('span', { class: 'cmp-dot', style: `background:${colors.other}` }),
-  h('span', { class: 'cmp-pick-text' }, other ? shortMonth(other) : ''),
-  icon('chevron', 'cat-select-arrow'));
-  const monthList = compare.pickOpen && other
-    ? h('div', { class: 'cat-picker cmp-month-list', id: 'cmpMonthList', role: 'listbox', 'aria-label': 'Meses para comparar' },
-      [...options].reverse().map((m) => {
-        const selected = m === other;
-        return h('button', {
-          type: 'button', role: 'option', class: `cat-option ${selected ? 'selected' : ''}`, 'aria-selected': String(selected), 'data-value': m,
-          onClick: () => { compare.other = m; compare.pickOpen = false; renderCompare(); },
-        }, h('span', { class: 'cat-option-name' }, monthLabel(m)), selected ? checkIcon() : null);
-      }))
-    : null;
-
-  const diff = baseTotal - otherTotal;
-  const verdict = !other ? null
-    : diff === 0 ? 'Mesmo gasto nos dois meses.'
-      : `${isIncome ? 'Recebeu' : 'Gastou'} ${fmtMoney(Math.abs(diff))} ${diff > 0 ? 'a mais' : 'a menos'} que em ${shortMonth(other)}.`;
-  // Verde quando é bom: gastar menos ou receber mais.
-  const good = isIncome ? diff > 0 : diff < 0;
+  const rows = [...compare.picked.keys()].sort().reverse().map((month) => ({ month, total: monthTotals(state.txs, month)[type] }));
+  const verdict = compareVerdict(rows, isIncome);
   const typeBtn = (value, label) => h('button', {
     type: 'button', role: 'tab', id: value === 'expense' ? 'cmpExpense' : 'cmpIncome', 'aria-selected': String(type === value),
     onClick: () => { if (compare.type !== value) { compare.type = value; renderCompare(); } },
   }, label);
 
-  $('cmpBody').replaceChildren(...[
-    h('div', { class: 'cmp-months' },
-      h('div', { class: 'cmp-total' },
-        h('span', { class: 'cmp-total-label' }, h('span', { class: 'cmp-dot', style: `background:${colors.base}` }), shortMonth(base)),
-        h('strong', { id: 'cmpBaseTotal' }, fmtMoney(baseTotal))),
-      h('div', { class: 'cmp-total' },
-        other ? picker : h('span', { class: 'cmp-total-label' }, 'Nenhum outro mês ainda'),
-        h('strong', { id: 'cmpOtherTotal' }, other ? fmtMoney(otherTotal) : '—'))),
-    monthList,
-    verdict ? h('p', { class: `cmp-verdict ${diff === 0 ? '' : good ? 'down' : 'up'}`, id: 'cmpVerdict' }, verdict) : null,
+  // A faixa de meses (quando rola para o lado) fica onde estava.
+  const stripLeft = $('cmpMonths')?.scrollLeft ?? 0;
+  $('cmpBody').replaceChildren(
+    compareChips(),
     h('div', { class: 'seg cmp-type', role: 'tablist', 'aria-label': 'O que comparar' }, typeBtn('expense', 'Despesas'), typeBtn('income', 'Receitas')),
-    h('p', { class: 'cmp-chart-title' }, isIncome ? 'Receita acumulada no mês' : 'Gasto acumulado no mês'),
-    lineChart([
-      ...extra.map((m, i) => ({ name: monthLabel(m), color: `var(--series-${i + 3})`, points: dailyCumulative(m, type) })),
-      ...(other ? [{ name: monthLabel(other), color: colors.other, points: dailyCumulative(other, type) }] : []),
-      { name: monthLabel(base), color: colors.base, points: dailyCumulative(base, type) },
-    ], 31),
+    compareTotals(rows),
+    h('p', { class: `cmp-verdict ${verdict.tone ?? ''}`, id: 'cmpVerdict', 'aria-live': 'polite' }, verdict.text),
+    h('h3', { class: 'sub-list-title' }, isIncome ? 'Receita acumulada no mês' : 'Gasto acumulado no mês'),
+    // O mês mais novo é desenhado por último, por cima dos outros.
+    lineChart([...rows].reverse().map(({ month }) => ({ name: monthLabel(month), color: compareColor(month), points: dailyCumulative(month, type) })), 31),
     h('p', { class: 'cmp-chart-foot' }, 'Dia do mês'),
-    extraChips(base, other, extra),
     h('h3', { class: 'sub-list-title' }, isIncome ? 'Maiores receitas' : 'Categorias que mais gastaram'),
-    h('div', { class: 'cmp-cols' }, compareColumn(base, colors.base), other ? compareColumn(other, colors.other) : null),
-  ].filter(Boolean));
+    h('div', { class: 'cmp-cols', id: 'cmpCols' }, rows.map(({ month }) => compareColumn(month))));
+  $('cmpMonths').scrollLeft = stripLeft;
 }
 
+// Abre com o mês em exibição e o anterior (ou o seguinte, no primeiro mês). Reabrir no mesmo mês mantém a escolha.
 function openCompare() {
-  const options = trackedMonths().filter((m) => m !== state.month);
-  const previous = addMonths(state.month, -1);
-  compare.pickOpen = false;
-  if (!options.includes(compare.other)) compare.other = options.includes(previous) ? previous : options[options.length - 1] ?? null;
+  if (compare.from !== state.month) {
+    const near = [addMonths(state.month, -1), addMonths(state.month, 1)].find((m) => trackedMonths().includes(m));
+    compare.from = state.month;
+    compare.picked = new Map([[state.month, 1], ...(near ? [[near, 2]] : [])]);
+  }
   renderCompare();
   $('cmpDialog').showModal();
+  $('cmpBody').scrollTop = 0;
   $('cmpClose').focus();
 }
 
@@ -1356,7 +1375,7 @@ function viewCategorias() {
         periodPicker(state.chart, 'chartDay', 'Período do gráfico')),
       chartHead('expense', 'Despesas'),
       donutChart(segments, total, chartCaption('Total gasto', period, 0), { thin: true }),
-      segments.length ? chartList(segments) : h('p', { class: 'note' }, emptyText)),
+      segments.length ? chartList(segments, period, txs) : h('p', { class: 'note' }, emptyText)),
     groups.map((g) => categoryCard(g, colorOf(g))),
   ];
 }
@@ -1374,13 +1393,44 @@ function chartCaption(label, period, count) {
   return count ? `${when} • ${count} ${count === 1 ? 'categoria' : 'categorias'}` : when;
 }
 
-function chartList(segments) {
-  return h('div', { class: 'legend chart-list', id: 'chartLegend' }, segments.map((sg) => h('div', { class: 'legend-row' },
+// Tocar numa linha abre as despesas daquela categoria no período escolhido (hoje, esta semana, um dia ou o mês).
+function chartList(segments, period = null, txs = null) {
+  return h('div', { class: 'legend chart-list', id: 'chartLegend' }, segments.map((sg) => {
+    const cat = period ? findCat(sg.id) : null;
+    return h(cat ? 'button' : 'div', {
+      class: 'legend-row', ...(cat ? { type: 'button', 'data-sub': cat.id, 'aria-haspopup': 'dialog', 'aria-label': `${cat.name}: ver despesas ${periodWhen(period)}`, onClick: () => openPeriodDialog(cat, sg.total, period, txs) } : {}),
+    },
     // Ícone da categoria (um pouco menor que nos cards); sem ícone, fica a bolinha da cor da fatia.
     categoryIcon(sg.id, 'cat-icon chart-icon') ?? h('i', { class: 'key', style: `background:${sg.color}` }),
     h('span', { class: 'legend-name' }, sg.name),
     h('span', { class: 'legend-value' }, fmtMoney(sg.total)),
-    h('span', { class: 'legend-pct' }, `${Math.round(sg.share * 100)}%`))));
+    h('span', { class: 'legend-pct' }, `${Math.round(sg.share * 100)}%`));
+  }));
+}
+
+const periodWhen = (period) => ({ today: 'de hoje', week: 'desta semana', day: `de ${shortDate(state.chart.day)}` }[period] ?? 'do mês');
+
+// Janela de uma categoria no período do gráfico: total e cada despesa (de uma principal, também as das
+// subcategorias dela, com o nome da subcategoria ao lado da data).
+function openPeriodDialog(cat, total, period, txs) {
+  const ids = new Set([cat.id, ...state.cats.filter((c) => c.parentId === cat.id).map((c) => c.id)]);
+  const list = sortTxs(txs.filter((t) => t.type === 'expense' && ids.has(t.categoryId)));
+  const label = { today: 'Total gasto hoje', week: 'Total gasto nesta semana', day: `Total gasto em ${shortDate(state.chart.day)}` }[period] ?? `Total gasto em ${monthLabel(state.month)}`;
+  $('subTitle').replaceChildren(categoryIcon(cat.id, 'cat-icon small') ?? '', h('span', {}, cat.name));
+  $('subBody').replaceChildren(
+    h('div', { class: 'sub-summary' },
+      h('p', { class: 'sub-summary-label' }, label),
+      h('p', { class: 'sub-summary-value', id: 'subTotal' }, fmtMoney(total))),
+    h('h3', { class: 'sub-list-title' }, 'Registros'),
+    list.length
+      ? h('ul', { class: 'sub-txs' }, list.map((t) => h('li', { class: 'sub-tx' },
+        h('span', { class: 'sub-tx-main' },
+          h('span', { class: `sub-tx-desc ${t.description ? '' : 'none'}` }, t.description || 'Sem detalhes'),
+          h('span', { class: 'sub-tx-date' }, [fmtDate(t.date), t.categoryId !== cat.id ? findCat(t.categoryId)?.name : ''].filter(Boolean).join(' · '))),
+        h('span', { class: 'sub-tx-value' }, fmtMoney(t.amountCents)))))
+      : h('p', { class: 'sub-empty' }, 'Nenhuma despesa neste período.'));
+  $('subDialog').showModal();
+  $('subClose').focus();
 }
 
 // Painel: categorias
